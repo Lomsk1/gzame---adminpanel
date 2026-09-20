@@ -1,4 +1,9 @@
 import { COUNTRIES, getCountryName as lookupCountryName } from "../../lib/countries";
+import {
+  LANGUAGES,
+  getLanguageName as lookupLanguageName,
+  getLanguageShort as lookupLanguageShort,
+} from "../../lib/languages";
 
 export const DEFAULT_AVATAR = "https://api.dicebear.com/7.x/identicon/svg?seed=spec";
 
@@ -45,6 +50,66 @@ function buildCountryOptions() {
 
 export const COUNTRY_OPTIONS = buildCountryOptions();
 
+/** App UI locales — shown first in the specialist language picker. */
+const APP_LANGUAGE_CODES = ["en", "ka", "ru", "ja"] as const;
+
+/** Baltic official languages. */
+const BALTIC_LANGUAGE_CODES = ["et", "lv", "lt"] as const;
+
+/** EU official languages (ISO 639-1). */
+const EU_LANGUAGE_CODES = [
+  "bg", "hr", "cs", "da", "nl", "en", "et", "fi", "fr", "de", "el", "hu",
+  "ga", "it", "lv", "lt", "mt", "pl", "pt", "ro", "sk", "sl", "es", "sv",
+] as const;
+
+/** Other priority languages matching GzaMe key markets. */
+const KEY_MARKET_LANGUAGE_CODES = [
+  "uk", "tr", "ar", "he", "hi", "ko", "zh", "no", "is", "pt", "es", "ms",
+  "kk", "az", "hy", "sr", "mk", "sq", "bs", "be",
+] as const;
+
+function buildLanguageOptions() {
+  const pinnedOrder = [
+    ...APP_LANGUAGE_CODES,
+    ...BALTIC_LANGUAGE_CODES.filter(
+      (c) => !APP_LANGUAGE_CODES.includes(c as (typeof APP_LANGUAGE_CODES)[number]),
+    ),
+    ...EU_LANGUAGE_CODES.filter(
+      (c) =>
+        !APP_LANGUAGE_CODES.includes(c as (typeof APP_LANGUAGE_CODES)[number]) &&
+        !BALTIC_LANGUAGE_CODES.includes(c as (typeof BALTIC_LANGUAGE_CODES)[number]),
+    ),
+    ...KEY_MARKET_LANGUAGE_CODES.filter(
+      (c) =>
+        !APP_LANGUAGE_CODES.includes(c as (typeof APP_LANGUAGE_CODES)[number]) &&
+        !BALTIC_LANGUAGE_CODES.includes(c as (typeof BALTIC_LANGUAGE_CODES)[number]) &&
+        !EU_LANGUAGE_CODES.includes(c as (typeof EU_LANGUAGE_CODES)[number]),
+    ),
+  ];
+  const pinnedSet = new Set<string>(pinnedOrder);
+  const byCode = new Map(LANGUAGES.map((l) => [l.code, l]));
+
+  const pinned = pinnedOrder
+    .filter((code) => byCode.has(code))
+    .map((code) => byCode.get(code)!);
+
+  const rest = LANGUAGES.filter((l) => !pinnedSet.has(l.code)).sort((a, b) =>
+    a.label.localeCompare(b.label),
+  );
+
+  return [...pinned, ...rest];
+}
+
+export const LANGUAGE_OPTIONS = buildLanguageOptions();
+
+export function getLanguageName(code: string): string {
+  return lookupLanguageName(code);
+}
+
+export function getLanguageShort(code: string): string {
+  return lookupLanguageShort(code);
+}
+
 export const LIFE_SPHERES = [
   { id: "finance", label: "Finance" },
   { id: "relationships", label: "Relationships" },
@@ -53,13 +118,6 @@ export const LIFE_SPHERES = [
   { id: "self_realization", label: "Self-realization" },
   { id: "environment", label: "Environment" },
   { id: "skills", label: "Skills" },
-] as const;
-
-export const LANGUAGE_OPTIONS = [
-  { code: "en", label: "English", short: "EN" },
-  { code: "ka", label: "Georgian", short: "KA" },
-  { code: "ru", label: "Russian", short: "RU" },
-  { code: "ja", label: "Japanese", short: "JA" },
 ] as const;
 
 export const TRUST_TIER_OPTIONS = [

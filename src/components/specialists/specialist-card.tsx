@@ -5,7 +5,7 @@ import {
   DEFAULT_AVATAR,
   formatServicePrice,
   getCountryName,
-  LANGUAGE_OPTIONS,
+  getLanguageShort,
 } from "./constants";
 import { SpecialistStatusBadge } from "./specialist-status-badge";
 
@@ -122,7 +122,7 @@ export function SpecialistCard({ specialist, onEdit, onDelete }: Props) {
             <p className="mt-1 font-medium text-admin-text">
               {languages.length
                 ? languages
-                    .map((l) => LANGUAGE_OPTIONS.find((o) => o.code === l)?.short ?? l.toUpperCase())
+                    .map((l) => getLanguageShort(l))
                     .join(" · ")
                 : "Not set"}
             </p>

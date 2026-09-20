@@ -544,7 +544,11 @@ export const SpecialistEditorDrawer = ({
               options={languageOptions}
               selected={selectedLanguages}
               onChange={setSelectedLanguages}
+              searchable
+              searchPlaceholder="Search language or code…"
+              emptyLabel="No languages match your search."
               columns={1}
+              listClassName="max-h-64 overflow-y-auto pr-1 custom-scrollbar"
             />
           </FormSection>
         </div>

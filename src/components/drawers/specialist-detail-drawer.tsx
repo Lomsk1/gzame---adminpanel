@@ -11,7 +11,7 @@ import { ButtonComponent } from "../form/button";
 import { AdminConfirmWrapper } from "../wrapper/wrapper";
 import ButtonCloseDrawer from "../ui/button-close-drawer";
 import { SpecialistStatusBadge } from "../specialists/specialist-status-badge";
-import { DEFAULT_AVATAR, getCountryName, trustTierLabel, type TrustTierValue } from "../specialists/constants";
+import { DEFAULT_AVATAR, getCountryName, getLanguageName, trustTierLabel, type TrustTierValue } from "../specialists/constants";
 import { PsychotypeBadge } from "../ui/psychotypeBadge";
 
 type DrawerTab = "directory" | "account";
@@ -248,7 +248,9 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                     </p>
                   ) : null}
                   {languages.length ? (
-                    <p className="mt-1 text-xs text-admin-text-dim">Languages: {languages.join(", ")}</p>
+                    <p className="mt-1 text-xs text-admin-text-dim">
+                      Languages: {languages.map((l) => getLanguageName(l)).join(", ")}
+                    </p>
                   ) : null}
                 </section>
               ) : null}
