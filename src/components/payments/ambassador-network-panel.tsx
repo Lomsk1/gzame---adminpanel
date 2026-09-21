@@ -1,5 +1,6 @@
 import { useState } from "react";
 import axiosAuth from "../../helper/axios";
+import type { AdminMessages } from "../../i18n/translations";
 import { GlassCard } from "../cards/card-glass";
 
 type NetworkRollup = {
@@ -18,7 +19,7 @@ type RecruitMetrics = {
   booking_volume_cents?: number;
 };
 
-type AmbassadorRow = Record<string, unknown> & {
+export type AmbassadorRow = {
   _id: string;
   name?: string;
   ambassador_referral_code?: string;
@@ -26,7 +27,7 @@ type AmbassadorRow = Record<string, unknown> & {
   network?: NetworkRollup;
 };
 
-type RecruitRow = Record<string, unknown> & {
+export type RecruitRow = {
   _id: string;
   name?: string;
   kyc_status?: string;
@@ -47,8 +48,6 @@ type AttributedClient = {
     subscription_status: string | null;
   };
 };
-
-import type { AdminMessages } from "../../i18n/translations";
 
 type Props = {
   ambassadors: { ambassadors?: AmbassadorRow[]; recruits?: RecruitRow[] } | null;

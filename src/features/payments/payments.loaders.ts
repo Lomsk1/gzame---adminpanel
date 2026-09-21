@@ -1,5 +1,9 @@
 import type { LoaderFunctionArgs } from "react-router";
 import axiosAuth from "../../helper/axios";
+import type {
+  AmbassadorRow,
+  RecruitRow,
+} from "../../components/payments/ambassador-network-panel";
 
 export type PaymentsOverview = {
   bookingsByStatus: Record<string, number>;
@@ -32,6 +36,11 @@ export type AdminBooking = {
   dispute_evidence_urls?: string[];
 };
 
+export type AmbassadorsNetworkPayload = {
+  ambassadors: AmbassadorRow[];
+  recruits: RecruitRow[];
+};
+
 export const paymentsPageLoader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
   const tab = url.searchParams.get("tab") || "overview";
@@ -61,14 +70,14 @@ export const paymentsPageLoader = async ({ request }: LoaderFunctionArgs) => {
             .catch(() => ({ data: [], total: 0 }))
         : Promise.resolve({ data: [], total: 0 }),
       axiosAuth
-        .get<{
-          data: {
-            ambassadors: Array<Record<string, unknown>>;
-            recruits: Array<Record<string, unknown>>;
-          };
-        }>("/api/v1/stats/payments/ambassadors")
+        .get<{ data: AmbassadorsNetworkPayload }>("/api/v1/stats/payments/ambassadors")
         .then((r) => r.data.data)
-        .catch(() => ({ ambassadors: [], recruits: [] })),
+        .catch(
+          (): AmbassadorsNetworkPayload => ({
+            ambassadors: [],
+            recruits: [],
+          }),
+        ),
       tab === "accruals"
         ? axiosAuth
             .get<{ data: Record<string, unknown>[]; total: number }>(
