@@ -229,6 +229,8 @@ export default function SpecialistsPage() {
     };
 
     setIsSubmittingSpecialistWithFile(true);
+    const isCreate = !editingSpecialist;
+    let createdSpecialistId: string | null = null;
     try {
       let specialistId: string | null = editingSpecialist?._id ?? null;
       if (editingSpecialist) {
@@ -243,6 +245,10 @@ export default function SpecialistsPage() {
           created && typeof created === "object" && "_id" in created
             ? (created as { _id: string })._id
             : null;
+        createdSpecialistId = specialistId;
+        if (!specialistId) {
+          throw new Error("Specialist was created but no id was returned.");
+        }
       }
       if (specialistId && avatarFile) {
         const uploadForm = new FormData();
@@ -271,6 +277,14 @@ export default function SpecialistsPage() {
       setSpecialistDrawerOpen(false);
       setEditingSpecialist(null);
     } catch (err: unknown) {
+      // Roll back a newly created specialist if a later step (avatar/portal/kyc) fails.
+      if (isCreate && createdSpecialistId) {
+        try {
+          await axiosAuth.delete(`/api/v1/specialists/${createdSpecialistId}`);
+        } catch {
+          /* best-effort cleanup */
+        }
+      }
       const msg =
         err && typeof err === "object" && "response" in err
           ? (err as { response?: { data?: { message?: string } } }).response?.data?.message

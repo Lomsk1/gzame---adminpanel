@@ -5,6 +5,7 @@ import { GlassCard } from "../../components/cards/card-glass";
 import { MetricCard } from "../../components/ui/psychotypeBadge";
 import { DisputeResolvePanel } from "../../components/payments/dispute-resolve-panel";
 import { BookingLedgerPanel } from "../../components/payments/booking-ledger-panel";
+import { AmbassadorNetworkPanel } from "../../components/payments/ambassador-network-panel";
 import type { paymentsPageLoader } from "../../features/payments/payments.loaders";
 import { formatPrice } from "../../components/specialists/constants";
 import { format } from "date-fns";
@@ -225,47 +226,7 @@ export default function PaymentsPage() {
       ) : null}
 
       {activeTab === "ambassadors" ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <GlassCard className="p-4">
-            <h2 className="font-bold text-admin-text mb-2">{t("payments.ambassadors.title", { count: ambassadors?.ambassadors?.length ?? 0 })}</h2>
-            <p className="text-xs text-admin-text-dim mb-3">
-              {t("payments.ambassadors.desc")}
-            </p>
-            <ul className="space-y-2 text-sm">
-              {(ambassadors?.ambassadors ?? []).length === 0 ? (
-                <li className="py-6 text-center text-sm text-admin-text-dim">{t("common.noResults")}</li>
-              ) : (ambassadors?.ambassadors ?? []).map((a) => (
-                <li key={String(a._id)} className="flex justify-between border-b border-admin-border/40 py-2 gap-3">
-                  <span>{String(a.name)}</span>
-                  <span className="text-admin-text-dim font-mono text-xs text-right">
-                    {String(a.ambassador_referral_code ?? "—")}
-                    {a.ambassador_country_code ? ` · ${String(a.ambassador_country_code)}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </GlassCard>
-          <GlassCard className="p-4">
-            <h2 className="font-bold text-admin-text mb-2">
-              {t("payments.recruits.title", { count: ambassadors?.recruits?.length ?? 0 })}
-            </h2>
-            <ul className="space-y-2 text-sm">
-              {(ambassadors?.recruits ?? []).length === 0 ? (
-                <li className="py-6 text-center text-sm text-admin-text-dim">{t("common.noResults")}</li>
-              ) : (ambassadors?.recruits ?? []).map((r) => {
-                const ref = r.referred_by_specialist_id as { name?: string } | undefined;
-                return (
-                  <li key={String(r._id)} className="border-b border-admin-border/40 py-2">
-                    <div className="font-medium">{String(r.name)}</div>
-                    <div className="text-xs text-admin-text-dim">
-                      {t("payments.recruits.referredBy", { name: ref?.name ?? "—", kyc: String(r.kyc_status ?? "none") })}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </GlassCard>
-        </div>
+        <AmbassadorNetworkPanel ambassadors={ambassadors} t={t} eur={eur} onChanged={() => revalidator.revalidate()} />
       ) : null}
 
       {activeTab === "accruals" ? (
@@ -274,6 +235,7 @@ export default function PaymentsPage() {
             <thead>
               <tr className="text-left text-admin-text-dim border-b border-admin-border">
                 <th className="py-2 pr-3">{t("payments.accruals.ambassador")}</th>
+                <th className="py-2 pr-3">{t("payments.accruals.kind")}</th>
                 <th className="py-2 pr-3">{t("payments.accruals.order")}</th>
                 <th className="py-2 pr-3">{t("payments.accruals.state")}</th>
                 <th className="py-2 pr-3">{t("payments.accruals.amount")}</th>
@@ -283,17 +245,23 @@ export default function PaymentsPage() {
             <tbody>
               {((accruals?.data ?? []) as Array<Record<string, unknown>>).length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-sm text-admin-text-dim">
+                  <td colSpan={6} className="py-10 text-center text-sm text-admin-text-dim">
                     {t("common.noResults")}
                   </td>
                 </tr>
               ) : ((accruals?.data ?? []) as Array<Record<string, unknown>>).map((row) => {
                 const ambassador = row.ambassador_id as { name?: string } | undefined;
                 const order = row.order_id as { service_snapshot?: { title?: string } } | undefined;
+                const kind = String(row.kind ?? "marketplace");
+                const title =
+                  kind === "subscriber_acquisition"
+                    ? t("payments.accruals.subscriberAcquisition")
+                    : order?.service_snapshot?.title ?? "—";
                 return (
                   <tr key={String(row._id)} className="border-b border-admin-border/40">
                     <td className="py-2 pr-3">{ambassador?.name ?? "—"}</td>
-                    <td className="py-2 pr-3">{order?.service_snapshot?.title ?? "—"}</td>
+                    <td className="py-2 pr-3 font-mono text-xs">{kind}</td>
+                    <td className="py-2 pr-3">{title}</td>
                     <td className="py-2 pr-3 font-mono text-xs">{String(row.state)}</td>
                     <td className="py-2 pr-3">{eur(Number(row.amount_cents ?? 0))}</td>
                     <td className="py-2">
@@ -326,6 +294,8 @@ function ComplianceTab() {
   const [savingMor, setSavingMor] = useState(false);
   const [stripeTax, setStripeTax] = useState(false);
   const [sepaEnabled, setSepaEnabled] = useState(true);
+  const [subAcqEnabled, setSubAcqEnabled] = useState(false);
+  const [subAcqCents, setSubAcqCents] = useState(0);
 
   const loadMor = async () => {
     const res = await axiosAuth.get<{ data: Record<string, unknown> }>(
@@ -334,6 +304,8 @@ function ComplianceTab() {
     setMorStatus(res.data.data);
     setStripeTax(Boolean(res.data.data.stripeTaxEnabled));
     setSepaEnabled(res.data.data.sepaEnabled !== false);
+    setSubAcqEnabled(Boolean(res.data.data.subscriberAcquisitionRewardEnabled));
+    setSubAcqCents(Number(res.data.data.subscriberAcquisitionRewardCents ?? 0));
   };
 
   useEffect(() => {
@@ -362,6 +334,8 @@ function ComplianceTab() {
       await axiosAuth.patch("/api/v1/stats/payments/compliance/config", {
         stripeTaxEnabled: stripeTax,
         sepaEnabled: sepaEnabled,
+        subscriberAcquisitionRewardEnabled: subAcqEnabled,
+        subscriberAcquisitionRewardCents: subAcqCents,
       });
       await loadMor();
     } finally {
@@ -442,6 +416,31 @@ function ComplianceTab() {
           <input type="checkbox" checked={sepaEnabled} onChange={(e) => setSepaEnabled(e.target.checked)} />
           {t("payments.compliance.sepa")}
         </label>
+        <div className="border-t border-admin-border/40 pt-3 space-y-2">
+          <h3 className="font-semibold text-admin-text text-sm">
+            {t("payments.compliance.subAcqTitle")}
+          </h3>
+          <p className="text-xs text-admin-text-dim">{t("payments.compliance.subAcqDesc")}</p>
+          <label className="flex items-center gap-2 text-sm text-admin-text">
+            <input
+              type="checkbox"
+              checked={subAcqEnabled}
+              onChange={(e) => setSubAcqEnabled(e.target.checked)}
+            />
+            {t("payments.compliance.subAcqEnabled")}
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-admin-text max-w-xs">
+            {t("payments.compliance.subAcqCents")}
+            <input
+              type="number"
+              min={0}
+              step={1}
+              value={subAcqCents}
+              onChange={(e) => setSubAcqCents(Number(e.target.value) || 0)}
+              className="rounded-lg border border-admin-border bg-admin-bg px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
         <button
           type="button"
           onClick={savePlatformConfig}

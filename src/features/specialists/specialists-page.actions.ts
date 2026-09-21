@@ -73,15 +73,26 @@ async function runAction(
       const res = await axiosAuth.post<{ data?: { _id?: string }; _id?: string }>("/api/v1/specialists", body);
       const created = res.data?.data ?? res.data;
       specialistId = (created && typeof created === "object" && "_id" in created ? (created as { _id: string })._id : null) ?? null;
-      if (!specialistId) return { success: true, message: "Specialist created." };
+      if (!specialistId) return { success: false, error: "Specialist created but no id returned." };
     } else if (intent === "update" && id) {
       await axiosAuth.patch(`/api/v1/specialists/${id}`, body);
     }
-    const avatarFile = formData.get("avatar");
-    if (specialistId && avatarFile instanceof File && avatarFile.size > 0) {
-      const uploadForm = new FormData();
-      uploadForm.append("avatar", avatarFile);
-      await axiosMultipartAuth.patch(`/api/v1/specialists/${specialistId}/avatar`, uploadForm);
+    try {
+      const avatarFile = formData.get("avatar");
+      if (specialistId && avatarFile instanceof File && avatarFile.size > 0) {
+        const uploadForm = new FormData();
+        uploadForm.append("avatar", avatarFile);
+        await axiosMultipartAuth.patch(`/api/v1/specialists/${specialistId}/avatar`, uploadForm);
+      }
+    } catch (err) {
+      if (intent === "create" && specialistId) {
+        try {
+          await axiosAuth.delete(`/api/v1/specialists/${specialistId}`);
+        } catch {
+          /* best-effort cleanup */
+        }
+      }
+      throw err;
     }
     if (intent === "create") return { success: true, message: "Specialist created." };
     if (intent === "update") return { success: true, message: "Specialist updated." };
