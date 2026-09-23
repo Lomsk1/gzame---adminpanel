@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  Flag,
   LayoutDashboard,
   BookOpen,
   Brain,
@@ -26,7 +27,7 @@ import {
 } from "lucide-react";
 import type { AdminMessages } from "../../i18n/translations";
 
-export const NAV_EXACT_MATCH = new Set(["/", "/ai", "/specialists"]);
+export const NAV_EXACT_MATCH = new Set(["/", "/ai", "/specialists", "/users"]);
 
 export type NavLinkDef = {
   to: string;
@@ -59,6 +60,7 @@ export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
     labelKey: "nav.groups.users",
     links: [
       { to: "/users", labelKey: "nav.users", icon: Users },
+      { to: "/users/ip-intel", labelKey: "nav.ipIntel", icon: Flag },
       { to: "/levels", labelKey: "nav.levels", icon: TrendingUp },
       { to: "/early-access", labelKey: "nav.earlyAccess", icon: UserPlus },
     ],

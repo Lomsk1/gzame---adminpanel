@@ -31,11 +31,11 @@ export default function MainSidebar() {
             <button
               type="button"
               onClick={toggleCollapsed}
-              className="hidden lg:flex h-9 w-9 items-center justify-center rounded-lg bg-admin-primary/15 border border-admin-primary/30 text-admin-primary hover:bg-admin-primary/25 transition-colors"
+              className="hidden lg:flex h-9 w-9 items-center justify-center rounded-lg overflow-hidden border border-admin-primary/30 hover:opacity-90 transition-opacity"
               aria-label="Expand sidebar"
               title={t("app.name")}
             >
-              <span className="text-xs font-bold font-mono">G</span>
+              <img src="/logo-icon.png" alt="" className="h-full w-full object-cover" />
             </button>
             <button
               type="button"
@@ -49,9 +49,11 @@ export default function MainSidebar() {
         ) : (
           <>
             <div className="flex items-center min-w-0 flex-1 gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-admin-primary/15 border border-admin-primary/30">
-                <span className="text-xs font-bold text-admin-primary font-mono">G</span>
-              </div>
+              <img
+                src="/logo-icon.png"
+                alt=""
+                className="h-8 w-8 shrink-0 rounded-lg border border-admin-primary/30 object-cover"
+              />
               <div className="min-w-0 flex-1">
                 <span className="block text-base font-semibold tracking-tight text-admin-text truncate">
                   {t("app.name")}
@@ -163,9 +165,11 @@ function MobileSidebarForceExpanded({ onClose }: { onClose: () => void }) {
     <aside className="h-full w-60 bg-admin-panel border-r border-admin-border flex flex-col">
       <div className="h-16 flex items-center justify-between px-3 border-b border-admin-border">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-admin-primary/15 border border-admin-primary/30">
-            <span className="text-xs font-bold text-admin-primary font-mono">G</span>
-          </div>
+          <img
+            src="/logo-icon.png"
+            alt=""
+            className="h-8 w-8 shrink-0 rounded-lg border border-admin-primary/30 object-cover"
+          />
           <div className="min-w-0">
             <span className="block text-base font-semibold tracking-tight text-admin-text truncate">
               {t("app.name")}

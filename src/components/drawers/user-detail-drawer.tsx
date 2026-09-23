@@ -18,7 +18,25 @@ interface UserDetailDrawerProps {
     onClose: () => void;
     /** Render dossier body only (no overlay shell) for embedding in specialist drawer */
     embedded?: boolean;
+    /** Filter the users directory by this signup IP */
+    onFilterByIp?: (ip: string) => void;
 }
+
+type SignupIpPeer = {
+    _id: string;
+    nickname: string;
+    email: string;
+    status: string;
+    psychotype: string;
+    email_activation: boolean;
+    created_at: string;
+};
+
+type SignupIpPeersResponse = {
+    status: string;
+    result: number;
+    data: SignupIpPeer[];
+};
 
 const fetcher = (url: string) => axiosAuth.get(url).then(res => res.data);
 
@@ -29,7 +47,7 @@ const PRIORITY_KEYS = {
     CRITICAL: "common.priority.critical",
 } as const;
 
-export const UserDetailDrawer = ({ user, onClose, embedded = false }: UserDetailDrawerProps) => {
+export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp }: UserDetailDrawerProps) => {
     const { t } = useAdminT();
     const revalidator = useRevalidator();
 
@@ -73,6 +91,19 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false }: UserDetail
             }
         }
     );
+
+    const signupIp = user.signup_ip?.trim() || "";
+    const { data: ipPeersResponse, isLoading: ipPeersLoading } = useSWR<SignupIpPeersResponse>(
+        signupIp
+            ? `/api/v1/auth/users/by-signup-ip?ip=${encodeURIComponent(signupIp)}`
+            : null,
+        signupIp ? fetcher : null,
+        {
+            revalidateOnFocus: false,
+            dedupingInterval: 60_000,
+        }
+    );
+    const ipPeers = (ipPeersResponse?.data ?? []).filter((peer) => peer._id !== user._id);
 
     const latestSession = response?.data?.[0];
     const percentageScores: Partial<Record<Exclude<Psychotype, "PENDING">, number>> =
@@ -279,7 +310,24 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false }: UserDetail
                                 {(user?.role ?? "user").toUpperCase()}
                             </span>
                         </div>
-                        <p className="text-[10px] font-mono text-admin-text-dim">{user._id} / IP: {user.signup_ip || "0.0.0.0"}</p>
+                        <p className="text-[10px] font-mono text-admin-text-dim">
+                            {user._id} / IP:{" "}
+                            {signupIp ? (
+                                onFilterByIp ? (
+                                    <button
+                                        type="button"
+                                        className="text-admin-primary hover:underline"
+                                        onClick={() => onFilterByIp(signupIp)}
+                                    >
+                                        {signupIp}
+                                    </button>
+                                ) : (
+                                    signupIp
+                                )
+                            ) : (
+                                t("users.dossier.ipUnknown")
+                            )}
+                        </p>
                     </div>
                     <ButtonCloseDrawer onClose={onClose} />
                 </div>
@@ -386,7 +434,84 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false }: UserDetail
                             </div>
                             <div className="flex justify-between text-[10px] font-mono">
                                 <span className="text-admin-text-dim">{t("users.dossier.birthDate")}:</span>
-                                <span className="text-admin-text">{new Date(user.created_at).toLocaleString()}</span>
+                                <span className="text-admin-text">
+                                    {user.dateOfBirth
+                                        ? new Date(user.dateOfBirth).toLocaleDateString()
+                                        : "—"}
+                                </span>
+                            </div>
+                        </section>
+
+                        {/* --- 5b. SIGNUP IP NETWORK --- */}
+                        <section className="space-y-3">
+                            <label className="text-[9px] font-black text-admin-warning uppercase tracking-[0.2em] block">
+                                {t("users.dossier.ipNetwork")}
+                            </label>
+                            <div className="p-4 rounded-xl bg-admin-bg/40 border border-admin-border/50 space-y-3">
+                                <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                                    <span className="text-admin-text-dim">{t("users.dossier.ipAddress")}</span>
+                                    {signupIp ? (
+                                        onFilterByIp ? (
+                                            <button
+                                                type="button"
+                                                className="text-admin-primary hover:underline"
+                                                onClick={() => {
+                                                    onFilterByIp(signupIp);
+                                                    onClose();
+                                                }}
+                                            >
+                                                {signupIp}
+                                            </button>
+                                        ) : (
+                                            <span className="text-admin-text">{signupIp}</span>
+                                        )
+                                    ) : (
+                                        <span className="text-admin-text-dim">{t("users.dossier.ipUnknown")}</span>
+                                    )}
+                                </div>
+                                {signupIp ? (
+                                    <>
+                                        <p className={`text-[10px] font-semibold ${
+                                            (ipPeersResponse?.result ?? 0) > 1
+                                                ? "text-admin-warning"
+                                                : "text-admin-text-dim"
+                                        }`}>
+                                            {t("users.dossier.ipPeers", {
+                                                count: ipPeersResponse?.result ?? 1,
+                                            })}
+                                        </p>
+                                        {ipPeersLoading ? (
+                                            <p className="text-[10px] text-admin-text-dim italic">
+                                                {t("users.dossier.ipPeersLoading")}
+                                            </p>
+                                        ) : ipPeers.length === 0 ? (
+                                            <p className="text-[10px] text-admin-text-dim italic">
+                                                {t("users.dossier.ipPeersEmpty")}
+                                            </p>
+                                        ) : (
+                                            <ul className="max-h-40 space-y-1.5 overflow-y-auto custom-scrollbar">
+                                                {ipPeers.map((peer) => (
+                                                    <li
+                                                        key={peer._id}
+                                                        className="flex items-center justify-between gap-2 rounded border border-admin-border/30 bg-admin-card/40 px-2 py-1.5"
+                                                    >
+                                                        <div className="min-w-0">
+                                                            <p className="truncate text-[11px] font-semibold text-admin-text">
+                                                                {peer.nickname}
+                                                            </p>
+                                                            <p className="truncate font-mono text-[9px] text-admin-text-dim">
+                                                                {peer.email}
+                                                            </p>
+                                                        </div>
+                                                        <span className="shrink-0 font-mono text-[9px] text-admin-text-dim">
+                                                            {new Date(peer.created_at).toLocaleDateString()}
+                                                        </span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        )}
+                                    </>
+                                ) : null}
                             </div>
                         </section>
 

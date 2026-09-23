@@ -32,9 +32,11 @@ export default function LoginPage() {
         <AdminScaleIn>
           <div className="bg-admin-panel border border-admin-border p-8 rounded-2xl shadow-[var(--shadow-admin-lg)]">
             <div className="text-center mb-8 admin-fade-up" style={{ animationDelay: "80ms" }}>
-              <div className="w-14 h-14 bg-admin-primary/15 rounded-xl flex items-center justify-center mx-auto mb-4 border border-admin-primary/30">
-                <span className="text-admin-primary text-2xl font-bold font-mono">G</span>
-              </div>
+              <img
+                src="/logo-icon.png"
+                alt="GzaMe"
+                className="w-14 h-14 rounded-xl mx-auto mb-4 border border-admin-primary/30 object-cover shadow-sm"
+              />
               <h1 className="text-2xl font-semibold text-admin-text tracking-tight">
                 {t("login.title")}
               </h1>

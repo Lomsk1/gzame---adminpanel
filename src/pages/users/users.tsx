@@ -4,6 +4,7 @@ import { UserDetailDrawer } from "../../components/drawers/user-detail-drawer";
 import { MetricCard, PsychotypeBadge } from "../../components/ui/psychotypeBadge";
 import { NeuralDistributionCard } from "../../components/cards/psychotipe";
 import { TopOperatorsCard } from "../../components/cards/top-operator";
+import { SignupIpClustersCard } from "../../components/cards/signup-ip-clusters";
 import type { StatsUserTypes } from "../../types/stats/user";
 import type { UsersDataType } from "../../types/user/user";
 import { useDebounceCallback } from "usehooks-ts";
@@ -23,12 +24,32 @@ import {
 } from "../../components/admin";
 import { useAdminT } from "../../store/locale/locale";
 
+function formatCreatedAt(value: string | Date | undefined): string {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "—";
+    const now = new Date();
+    const sameDay =
+        date.getFullYear() === now.getFullYear() &&
+        date.getMonth() === now.getMonth() &&
+        date.getDate() === now.getDate();
+    if (sameDay) {
+        return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    }
+    return date.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: date.getFullYear() !== now.getFullYear() ? "numeric" : undefined,
+    });
+}
+
 export default function UsersPage() {
     const { t } = useAdminT();
-    const { userStatsData, usersData, initialEmail } = useLoaderData() as {
+    const { userStatsData, usersData, initialEmail, initialSignupIp } = useLoaderData() as {
         userStatsData: Promise<StatsUserTypes['data']>,
         usersData: Promise<UsersDataType>,
-        initialEmail: string
+        initialEmail: string,
+        initialSignupIp: string,
     };
     const location = useLocation();
     const navigate = useNavigate();
@@ -52,11 +73,27 @@ export default function UsersPage() {
     // 1. Create a debounced submit function
     // This function will only execute after 500ms of silence
     const debouncedSubmit = useDebounceCallback((target: HTMLFormElement) => {
-        const isFirstSearch = initialEmail === "";
+        const isFirstSearch = initialEmail === "" && !initialSignupIp;
         submit(target, { replace: !isFirstSearch });
     }, 500);
 
-    const isSearching = navigation.location && new URLSearchParams(navigation.location.search).has("email");
+    const isSearching = navigation.location && (
+        new URLSearchParams(navigation.location.search).has("email") ||
+        new URLSearchParams(navigation.location.search).has("signup_ip")
+    );
+
+    const filterByIp = (ip: string) => {
+        const params = new URLSearchParams();
+        if (initialEmail) params.set("email", initialEmail);
+        params.set("signup_ip", ip);
+        navigate({ pathname: location.pathname, search: params.toString() });
+    };
+
+    const clearIpFilter = () => {
+        const params = new URLSearchParams();
+        if (initialEmail) params.set("email", initialEmail);
+        navigate({ pathname: location.pathname, search: params.toString() });
+    };
 
     return (
         <AdminPageShell className="space-y-6">
@@ -103,6 +140,9 @@ export default function UsersPage() {
                                 method="get"
                                 onChange={(e) => debouncedSubmit(e.currentTarget)}
                             >
+                                {initialSignupIp ? (
+                                    <input type="hidden" name="signup_ip" value={initialSignupIp} />
+                                ) : null}
                                 <div className="relative">
                                     <input
                                         type="search"
@@ -121,8 +161,23 @@ export default function UsersPage() {
                             }
                         >{null}</AdminToolbar>
 
+                        {initialSignupIp ? (
+                            <div className="flex items-center justify-between gap-3 border-b border-admin-warning/20 bg-admin-warning/5 px-4 py-2">
+                                <p className="font-mono text-[11px] text-admin-warning">
+                                    {t("pages.users.ipFilterBanner", { ip: initialSignupIp })}
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={clearIpFilter}
+                                    className="text-[11px] font-semibold text-admin-primary hover:underline"
+                                >
+                                    {t("pages.users.ipFilterClear")}
+                                </button>
+                            </div>
+                        ) : null}
+
                         <Suspense fallback={<TableLoadingSkeleton />}>
-                            <Await resolve={usersData} key={initialEmail}>
+                            <Await resolve={usersData} key={`${initialEmail}|${initialSignupIp}`}>
                                 {(resolvedUsers) => {
                                     const rows = Array.isArray(resolvedUsers?.data) ? resolvedUsers.data : [];
                                     return (
@@ -132,6 +187,8 @@ export default function UsersPage() {
                                                     <AdminTh>{t("pages.users.tableUsers")}</AdminTh>
                                                     <AdminTh>{t("pages.users.tablePsychotype")}</AdminTh>
                                                     <AdminTh>{t("pages.users.tableStatus")}</AdminTh>
+                                                    <AdminTh>{t("pages.users.tableCreated")}</AdminTh>
+                                                    <AdminTh>{t("pages.users.tableIp")}</AdminTh>
                                                     <AdminTh>{t("pages.users.tableStreak")}</AdminTh>
                                                     <AdminTh className="text-right">{t("pages.users.tableOps")}</AdminTh>
                                                 </tr>
@@ -139,7 +196,7 @@ export default function UsersPage() {
                                             <AdminTableBody>
                                                 {rows.length === 0 ? (
                                                     <tr>
-                                                        <td colSpan={5} className="px-4 py-12 text-center text-sm text-admin-text-dim">
+                                                        <td colSpan={7} className="px-4 py-12 text-center text-sm text-admin-text-dim">
                                                             {t("common.noResults")}
                                                         </td>
                                                     </tr>
@@ -162,6 +219,35 @@ export default function UsersPage() {
                                                         </AdminTd>
                                                         <AdminTd><PsychotypeBadge type={user.psychotype} /></AdminTd>
                                                         <AdminTd><StatusBadge status={user.status} /></AdminTd>
+                                                        <AdminTd>
+                                                            <span
+                                                                className="font-mono text-[11px] text-admin-text-dim"
+                                                                title={user.created_at ? new Date(user.created_at).toLocaleString() : undefined}
+                                                            >
+                                                                {formatCreatedAt(user.created_at)}
+                                                            </span>
+                                                        </AdminTd>
+                                                        <AdminTd>
+                                                            {user.signup_ip ? (
+                                                                <button
+                                                                    type="button"
+                                                                    className="font-mono text-[10px] text-admin-primary hover:underline"
+                                                                    title={user.signup_ip}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        filterByIp(user.signup_ip!);
+                                                                    }}
+                                                                >
+                                                                    {user.signup_ip.length > 18
+                                                                        ? `${user.signup_ip.slice(0, 16)}…`
+                                                                        : user.signup_ip}
+                                                                </button>
+                                                            ) : (
+                                                                <span className="text-[11px] text-admin-text-dim">
+                                                                    {t("pages.users.ipUnknown")}
+                                                                </span>
+                                                            )}
+                                                        </AdminTd>
                                                         <AdminTd className="font-mono text-xs text-admin-warning">{user.currentStreakDays}d</AdminTd>
                                                         <AdminTd className="text-right">
                                                             <button className="text-[11px] font-semibold text-admin-primary opacity-0 transition-opacity group-hover:opacity-100">{t("pages.users.inspect")} &gt;</button>
@@ -178,6 +264,7 @@ export default function UsersPage() {
                 </div>
 
                 <div className="xl:col-span-4 space-y-6">
+                    <SignupIpClustersCard />
                     <Suspense fallback={<SidebarLoadingSkeleton />}>
                         <Await resolve={userStatsData}>
                             {(resolvedData) => (
@@ -200,6 +287,7 @@ export default function UsersPage() {
                 <UserDetailDrawer
                     user={selectedUser}
                     onClose={() => setSelectedUser(null)}
+                    onFilterByIp={filterByIp}
                 />
             )}
         </AdminPageShell>

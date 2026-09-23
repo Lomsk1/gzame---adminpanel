@@ -5,7 +5,9 @@ import RootLayout from "./components/layout/root";
 import { loginAction } from "./features/auth/auth.actions";
 import { requireAdmin } from "./features/auth/auth.utils";
 import UsersPage from "./pages/users/users";
+import SignupIpIntelPage from "./pages/users/ip-intel";
 import { dashboardLoader } from "./features/stats/dashboard.loaders";
+import { signupIpIntelLoader } from "./features/users/signup-ip.loaders";
 import AIGeminiPage from "./pages/ai/ai";
 import { geminiAction } from "./features/ai/ai.actions";
 import DeviPromptPage from "./pages/ai/devi-prompt/page";
@@ -81,6 +83,11 @@ export const router = createBrowserRouter([
         path: 'users',
         element: <UsersPage />,
         loader: userStatsLoader
+      },
+      {
+        path: 'users/ip-intel',
+        element: <SignupIpIntelPage />,
+        loader: signupIpIntelLoader,
       },
       {
         path: "ai",
