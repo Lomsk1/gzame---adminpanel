@@ -89,7 +89,7 @@ function flagLabelKey(flag: SignupIpFlag): keyof AdminMessages {
 export default function SignupIpIntelPage() {
   const { t } = useAdminT();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [, setSearchParams] = useSearchParams();
   const {
     clusters: initialClusters,
     initialSearch,
