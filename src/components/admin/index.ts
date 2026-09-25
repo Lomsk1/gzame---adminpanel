@@ -6,7 +6,7 @@ export { AdminEmptyState } from "./admin-empty-state";
 export { AdminLanguageSwitcher } from "./admin-language-switcher";
 export { AdminCard } from "./admin-card";
 export { AdminButton } from "./admin-button";
-export { AdminInput, AdminTextarea, AdminSelect } from "./admin-field";
+export { AdminInput, AdminTextarea, AdminSelect, AdminCheckbox } from "./admin-field";
 export {
   AdminTable,
   AdminTableHead,

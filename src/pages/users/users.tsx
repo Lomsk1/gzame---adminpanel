@@ -23,6 +23,7 @@ import {
     AdminTr,
 } from "../../components/admin";
 import { useAdminT } from "../../store/locale/locale";
+import { displaySignupIp } from "../../helper/signup-ip";
 
 function formatCreatedAt(value: string | Date | undefined): string {
     if (!value) return "—";
@@ -228,25 +229,29 @@ export default function UsersPage() {
                                                             </span>
                                                         </AdminTd>
                                                         <AdminTd>
-                                                            {user.signup_ip ? (
-                                                                <button
-                                                                    type="button"
-                                                                    className="font-mono text-[10px] text-admin-primary hover:underline"
-                                                                    title={user.signup_ip}
-                                                                    onClick={(e) => {
-                                                                        e.stopPropagation();
-                                                                        filterByIp(user.signup_ip!);
-                                                                    }}
-                                                                >
-                                                                    {user.signup_ip.length > 18
-                                                                        ? `${user.signup_ip.slice(0, 16)}…`
-                                                                        : user.signup_ip}
-                                                                </button>
-                                                            ) : (
-                                                                <span className="text-[11px] text-admin-text-dim">
-                                                                    {t("pages.users.ipUnknown")}
-                                                                </span>
-                                                            )}
+                                                            {(() => {
+                                                                const ip = displaySignupIp(user.signup_ip);
+                                                                if (!ip) {
+                                                                    return (
+                                                                        <span className="text-[11px] text-admin-text-dim">
+                                                                            {t("pages.users.ipUnknown")}
+                                                                        </span>
+                                                                    );
+                                                                }
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="font-mono text-[10px] text-admin-primary hover:underline"
+                                                                        title={ip}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            filterByIp(ip);
+                                                                        }}
+                                                                    >
+                                                                        {ip.length > 18 ? `${ip.slice(0, 16)}…` : ip}
+                                                                    </button>
+                                                                );
+                                                            })()}
                                                         </AdminTd>
                                                         <AdminTd className="font-mono text-xs text-admin-warning">{user.currentStreakDays}d</AdminTd>
                                                         <AdminTd className="text-right">

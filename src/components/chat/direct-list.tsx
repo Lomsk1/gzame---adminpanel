@@ -6,13 +6,42 @@ const DEFAULT_AVATAR = "https://api.dicebear.com/7.x/identicon/svg?seed=user";
 interface DirectListProps {
   conversations: DirectConversationListItem[];
   activeConversationId: string | null;
+  currentUserId?: string;
   onSelect: (conversationId: string, nickname: string) => void;
   loading?: boolean;
+}
+
+function conversationLabel(
+  conv: DirectConversationListItem,
+  currentUserId?: string,
+): { title: string; avatarUrl: string } {
+  const participants = conv.participants ?? [];
+  if (conv.other_user) {
+    return {
+      title: conv.other_user.nickname || "User",
+      avatarUrl: conv.other_user.avatar_url || DEFAULT_AVATAR,
+    };
+  }
+  if (participants.length >= 2) {
+    const names = participants
+      .map((p) => p.nickname || (p._id === currentUserId ? "You" : "User"))
+      .join(" ↔ ");
+    return {
+      title: names,
+      avatarUrl: participants[0]?.avatar_url || DEFAULT_AVATAR,
+    };
+  }
+  const one = participants[0];
+  return {
+    title: one?.nickname || "Conversation",
+    avatarUrl: one?.avatar_url || DEFAULT_AVATAR,
+  };
 }
 
 export const DirectConversationList: React.FC<DirectListProps> = ({
   conversations,
   activeConversationId,
+  currentUserId,
   onSelect,
   loading = false,
 }) => {
@@ -20,10 +49,7 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
     return (
       <div className="flex-1 overflow-y-auto p-2 space-y-2">
         {[1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className="h-14 bg-white/5 rounded-lg animate-pulse"
-          />
+          <div key={i} className="h-14 bg-white/5 rounded-lg animate-pulse" />
         ))}
       </div>
     );
@@ -35,7 +61,9 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
         <p className="text-sm text-admin-text-dim">
           No direct chats yet.
           <br />
-          <span className="text-xs">Click an avatar in a room and choose &quot;Open chat with him&quot;</span>
+          <span className="text-xs">
+            Click an avatar in a room and choose &quot;Open chat with them&quot;
+          </span>
         </p>
       </div>
     );
@@ -44,19 +72,19 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
   return (
     <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-2">
       {conversations.map((conv) => {
-        const other =
-          conv.other_user ??
-          conv.participants?.[0] ?? { _id: conv._id, nickname: "Conversation" };
+        const { title, avatarUrl } = conversationLabel(conv, currentUserId);
         const isActive = activeConversationId === conv._id;
-        const avatarUrl = other.avatar_url || DEFAULT_AVATAR;
-        // Don't show unread for the conversation we're currently viewing
         const hasUnread = (conv.unread_count ?? 0) > 0 && !isActive;
+        const preview =
+          conv.last_message_preview ||
+          conv.last_message?.content ||
+          (conv.message_count != null ? `${conv.message_count} messages` : "");
 
         return (
           <button
             key={conv._id}
             type="button"
-            onClick={() => onSelect(conv._id, other.nickname || "User")}
+            onClick={() => onSelect(conv._id, title)}
             className={`w-full text-left transition-all duration-150 rounded-lg border overflow-hidden ${
               isActive
                 ? "bg-admin-primary/10 border-admin-primary/50 border-l-2 border-l-admin-primary"
@@ -79,8 +107,12 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
-                  <span className={`text-sm font-bold truncate ${isActive ? "text-admin-primary" : "text-admin-text"}`}>
-                    {other.nickname || "User"}
+                  <span
+                    className={`text-sm font-bold truncate ${
+                      isActive ? "text-admin-primary" : "text-admin-text"
+                    }`}
+                  >
+                    {title}
                   </span>
                   {hasUnread && (
                     <span className="text-[10px] bg-admin-primary text-admin-bg px-1.5 py-0.5 rounded shrink-0">
@@ -88,6 +120,9 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
                     </span>
                   )}
                 </div>
+                {preview ? (
+                  <p className="mt-0.5 text-[11px] text-admin-text-dim truncate">{preview}</p>
+                ) : null}
               </div>
             </div>
           </button>

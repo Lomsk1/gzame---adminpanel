@@ -106,6 +106,14 @@ export type SpecialistFormData = {
   addressCity?: string;
   addressPostalCode?: string;
   addressCountry?: string;
+  payoutRailOverride?: "auto" | "connect" | "platform";
+  payoutMethod?: "none" | "bank" | "wise" | "payoneer" | "other";
+  payoutAccountHolder?: string;
+  payoutIban?: string;
+  payoutBankName?: string;
+  payoutWiseEmail?: string;
+  payoutPayoneerEmail?: string;
+  payoutOther?: string;
 };
 
 type EditorTab = "profile" | "reach" | "links" | "portal";
@@ -210,6 +218,26 @@ export const SpecialistEditorDrawer = ({
   const [addressCountry, setAddressCountry] = useState(
     (specialist as { address_country?: string })?.address_country ?? "",
   );
+  const [payoutRailOverride, setPayoutRailOverride] = useState<
+    "auto" | "connect" | "platform"
+  >(specialist?.payout_rail_override ?? "auto");
+  const [payoutMethod, setPayoutMethod] = useState<
+    "none" | "bank" | "wise" | "payoneer" | "other"
+  >(specialist?.payout_method ?? "none");
+  const [payoutAccountHolder, setPayoutAccountHolder] = useState(
+    specialist?.payout_details?.account_holder ?? "",
+  );
+  const [payoutIban, setPayoutIban] = useState(specialist?.payout_details?.iban ?? "");
+  const [payoutBankName, setPayoutBankName] = useState(
+    specialist?.payout_details?.bank_name ?? "",
+  );
+  const [payoutWiseEmail, setPayoutWiseEmail] = useState(
+    specialist?.payout_details?.wise_email ?? "",
+  );
+  const [payoutPayoneerEmail, setPayoutPayoneerEmail] = useState(
+    specialist?.payout_details?.payoneer_email ?? "",
+  );
+  const [payoutOther, setPayoutOther] = useState(specialist?.payout_details?.other ?? "");
 
   const categoryOptions = useMemo(
     () =>
@@ -375,6 +403,14 @@ export const SpecialistEditorDrawer = ({
       addressCity: addressCity.trim() || undefined,
       addressPostalCode: addressPostalCode.trim() || undefined,
       addressCountry: addressCountry.trim() || undefined,
+      payoutRailOverride,
+      payoutMethod,
+      payoutAccountHolder: payoutAccountHolder.trim() || undefined,
+      payoutIban: payoutIban.trim() || undefined,
+      payoutBankName: payoutBankName.trim() || undefined,
+      payoutWiseEmail: payoutWiseEmail.trim() || undefined,
+      payoutPayoneerEmail: payoutPayoneerEmail.trim() || undefined,
+      payoutOther: payoutOther.trim() || undefined,
     });
   };
 
@@ -865,6 +901,100 @@ export const SpecialistEditorDrawer = ({
             <AdminInput label={t("specialists.editor.city")} value={addressCity} onChange={(v) => setAddressCity(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
             <AdminInput label={t("specialists.editor.postalCode")} value={addressPostalCode} onChange={(v) => setAddressPostalCode(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
             <AdminInput label="Address country (ISO)" value={addressCountry} onChange={(v) => setAddressCountry(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
+          </FormSection>
+
+          <FormSection
+            title={t("specialists.editor.payoutTitle")}
+            description={t("specialists.editor.payoutDesc")}
+            icon="💸"
+            defaultOpen
+          >
+            <div>
+              <label className={inputLabelClass}>{t("specialists.editor.payoutRail")}</label>
+              <select
+                value={payoutRailOverride}
+                onChange={(e) =>
+                  setPayoutRailOverride(e.target.value as "auto" | "connect" | "platform")
+                }
+                className={inputFieldClass}
+              >
+                <option value="auto">{t("payments.payouts.railAuto")}</option>
+                <option value="connect">{t("payments.payouts.railForceConnect")}</option>
+                <option value="platform">{t("payments.payouts.railForcePlatform")}</option>
+              </select>
+            </div>
+            <div>
+              <label className={inputLabelClass}>{t("payments.payouts.payoutMethod")}</label>
+              <select
+                value={payoutMethod}
+                onChange={(e) =>
+                  setPayoutMethod(
+                    e.target.value as "none" | "bank" | "wise" | "payoneer" | "other",
+                  )
+                }
+                className={inputFieldClass}
+              >
+                <option value="none">{t("payments.payouts.method.none")}</option>
+                <option value="bank">{t("payments.payouts.method.bank")}</option>
+                <option value="wise">{t("payments.payouts.method.wise")}</option>
+                <option value="payoneer">{t("payments.payouts.method.payoneer")}</option>
+                <option value="other">{t("payments.payouts.method.other")}</option>
+              </select>
+            </div>
+            {payoutMethod === "bank" || payoutMethod === "wise" || payoutMethod === "other" ? (
+              <AdminInput
+                label={t("payments.payouts.accountHolder")}
+                value={payoutAccountHolder}
+                onChange={(v) => setPayoutAccountHolder(String(v ?? ""))}
+                labelClassName={inputLabelClass}
+                inputClassName={inputFieldClass}
+              />
+            ) : null}
+            {payoutMethod === "bank" ? (
+              <>
+                <AdminInput
+                  label={t("payments.payouts.iban")}
+                  value={payoutIban}
+                  onChange={(v) => setPayoutIban(String(v ?? "").toUpperCase())}
+                  labelClassName={inputLabelClass}
+                  inputClassName={inputFieldClass}
+                />
+                <AdminInput
+                  label={t("payments.payouts.bankName")}
+                  value={payoutBankName}
+                  onChange={(v) => setPayoutBankName(String(v ?? ""))}
+                  labelClassName={inputLabelClass}
+                  inputClassName={inputFieldClass}
+                />
+              </>
+            ) : null}
+            {payoutMethod === "wise" ? (
+              <AdminInput
+                label={t("payments.payouts.wiseEmail")}
+                value={payoutWiseEmail}
+                onChange={(v) => setPayoutWiseEmail(String(v ?? ""))}
+                labelClassName={inputLabelClass}
+                inputClassName={inputFieldClass}
+              />
+            ) : null}
+            {payoutMethod === "payoneer" ? (
+              <AdminInput
+                label={t("payments.payouts.payoneerEmail")}
+                value={payoutPayoneerEmail}
+                onChange={(v) => setPayoutPayoneerEmail(String(v ?? ""))}
+                labelClassName={inputLabelClass}
+                inputClassName={inputFieldClass}
+              />
+            ) : null}
+            {payoutMethod === "other" ? (
+              <AdminInput
+                label={t("payments.payouts.otherNotes")}
+                value={payoutOther}
+                onChange={(v) => setPayoutOther(String(v ?? ""))}
+                labelClassName={inputLabelClass}
+                inputClassName={inputFieldClass}
+              />
+            ) : null}
           </FormSection>
 
           <FormSection

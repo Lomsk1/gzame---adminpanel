@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import useSWR from "swr";
 import { useRevalidator } from "react-router";
 import { toast } from "sonner";
@@ -12,6 +13,7 @@ import { AdminConfirmWrapper } from "../wrapper/wrapper";
 import ButtonCloseDrawer from "../ui/button-close-drawer";
 import { SpecialistStatusBadge } from "../specialists/specialist-status-badge";
 import { DEFAULT_AVATAR, getCountryName, getLanguageName, trustTierLabel, type TrustTierValue } from "../specialists/constants";
+import { resolvePayoutRail } from "../specialists/payout-rail";
 import { PsychotypeBadge } from "../ui/psychotypeBadge";
 
 type DrawerTab = "directory" | "account";
@@ -31,6 +33,8 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<DrawerTab>("directory");
   const linkedUserId = specialist.user_id?.trim() || null;
+  const payoutRail = resolvePayoutRail(specialist);
+  const payoutMethod = specialist.payout_method ?? "none";
 
   const {
     data: linkedUserResponse,
@@ -96,8 +100,8 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
   const tags = specialist.tags ?? [];
   const categories = Array.isArray(specialist.categories) ? specialist.categories : [];
 
-  return (
-    <div className="fixed inset-0 z-[100] flex justify-end">
+  return createPortal(
+    <div className="fixed inset-0 z-[9990] flex justify-end">
       <button type="button" className="absolute inset-0 bg-black/60" onClick={onClose} aria-label="Close" />
       <div className="relative flex h-full w-full max-w-md flex-col border-l border-admin-border bg-admin-panel shadow-2xl admin-drawer-in">
         <div className="flex items-start justify-between border-b border-admin-border/50 p-5">
@@ -187,6 +191,19 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                       {specialist.stripe_connect_account_id
                         ? `…${specialist.stripe_connect_account_id.slice(-8)}`
                         : t("specialists.detail.notLinked")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-admin-text-muted">{t("specialists.editor.payoutRail")}</dt>
+                    <dd className="text-admin-text">
+                      <SpecialistStatusBadge
+                        variant={payoutRail === "connect" ? "rail-connect" : "rail-platform"}
+                      >
+                        {payoutRail === "connect" ? "Connect" : "Platform"}
+                      </SpecialistStatusBadge>
+                      <span className="ml-2 text-admin-text-dim">
+                        {payoutMethod !== "none" ? payoutMethod : "—"}
+                      </span>
                     </dd>
                   </div>
                   <div>
@@ -384,6 +401,7 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

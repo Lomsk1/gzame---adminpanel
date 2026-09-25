@@ -71,6 +71,27 @@
     background-attachment: fixed;
   }
 
+  /* Native <select>: same dark surface as inputs; custom chevron (no OS grey fill). */
+  select,
+  select.admin-select {
+    color-scheme: dark;
+    -webkit-appearance: none;
+    appearance: none;
+    background-color: #12151a;
+    color: #e8edf4;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239aa6b2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 1rem;
+    padding-right: 2.5rem;
+  }
+
+  select option,
+  select optgroup {
+    background-color: #12151a;
+    color: #e8edf4;
+  }
+
   ::selection {
     background: rgba(var(--admin-primary-rgb), 0.28);
     color: var(--color-admin-text);

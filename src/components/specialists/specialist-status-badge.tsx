@@ -1,4 +1,14 @@
-type Variant = "active" | "inactive" | "portal" | "kyc-none" | "kyc-pending" | "kyc-verified" | "kyc-rejected" | "order";
+type Variant =
+  | "active"
+  | "inactive"
+  | "portal"
+  | "kyc-none"
+  | "kyc-pending"
+  | "kyc-verified"
+  | "kyc-rejected"
+  | "order"
+  | "rail-connect"
+  | "rail-platform";
 
 const styles: Record<Variant, string> = {
   active: "bg-admin-success/15 text-admin-success border-admin-success/35",
@@ -9,6 +19,8 @@ const styles: Record<Variant, string> = {
   "kyc-verified": "bg-admin-success/15 text-admin-success border-admin-success/35",
   "kyc-rejected": "bg-admin-error/15 text-admin-error border-admin-error/35",
   order: "bg-admin-bg text-admin-text-dim border-admin-border font-mono",
+  "rail-connect": "bg-admin-primary/15 text-admin-primary border-admin-primary/35",
+  "rail-platform": "bg-admin-warning/15 text-admin-warning border-admin-warning/35",
 };
 
 interface Props {

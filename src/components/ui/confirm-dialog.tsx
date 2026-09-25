@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { useAdminT } from "../../store/locale/locale";
 
 export interface ConfirmDialogProps {
@@ -42,8 +43,8 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   };
   const btnClass = variantStyles[variant];
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center admin-overlay-in">
+  return createPortal(
+    <div className="fixed inset-0 z-[9995] flex items-center justify-center admin-overlay-in">
       <button
         type="button"
         className="absolute inset-0 bg-black/70 backdrop-blur-sm"
@@ -86,6 +87,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

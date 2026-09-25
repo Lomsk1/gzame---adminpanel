@@ -21,6 +21,15 @@ export type PaymentsOverview = {
   referredSpecialists: number;
   ambassadorAccruals?: Record<string, { count: number; totalCents: number }>;
   recentBookings: Array<Record<string, unknown>>;
+  payoutOps?: {
+    portalSpecialists: number;
+    connectRail: number;
+    platformRail: number;
+    walletAvailableCents: number;
+    clearedDueCents: number;
+    missingPayoutDetails: number;
+    dueCount: number;
+  };
 };
 
 export type AdminBooking = {
@@ -41,52 +50,61 @@ export type AmbassadorsNetworkPayload = {
   recruits: RecruitRow[];
 };
 
+const emptyBookings = { data: [] as AdminBooking[], total: 0, page: 1, limit: 50 };
+const emptyList = { data: [] as Record<string, unknown>[], total: 0 };
+const emptyAmbassadors: AmbassadorsNetworkPayload = { ambassadors: [], recruits: [] };
+
+/** Only fetch what the active tab needs — avoids freezing on unused endpoints. */
 export const paymentsPageLoader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
   const tab = url.searchParams.get("tab") || "overview";
   const page = url.searchParams.get("page") || "1";
   const status = url.searchParams.get("status") || "";
 
-  const [overviewRes, bookingsRes, subscriptionsRes, ambassadorsRes, accrualsRes, specialistsRes] =
+  const needsOverview = tab === "overview";
+  const needsBookings = tab === "bookings";
+  const needsSubscriptions = tab === "subscriptions";
+  const needsAmbassadors = tab === "ambassadors";
+  const needsAccruals = tab === "accruals";
+
+  const [overviewRes, bookingsRes, subscriptionsRes, ambassadorsRes, accrualsRes] =
     await Promise.all([
-      axiosAuth
-        .get<{ data: PaymentsOverview }>("/api/v1/stats/payments/overview")
-        .then((r) => r.data.data)
-        .catch(() => null),
-      tab === "bookings" || tab === "overview"
+      needsOverview
+        ? axiosAuth
+            .get<{ data: PaymentsOverview }>("/api/v1/stats/payments/overview")
+            .then((r) => r.data.data)
+            .catch(() => null)
+        : Promise.resolve(null),
+      needsBookings
         ? axiosAuth
             .get<{ data: AdminBooking[]; total: number; page: number; limit: number }>(
               `/api/v1/stats/payments/bookings?page=${page}&limit=50${status ? `&status=${status}` : ""}`,
             )
             .then((r) => r.data)
-            .catch(() => ({ data: [], total: 0, page: 1, limit: 50 }))
-        : Promise.resolve({ data: [], total: 0, page: 1, limit: 50 }),
-      tab === "subscriptions"
+            .catch(() => emptyBookings)
+        : Promise.resolve(emptyBookings),
+      needsSubscriptions
         ? axiosAuth
             .get<{ data: Record<string, unknown>[]; total: number }>(
               `/api/v1/stats/payments/subscriptions?page=${page}&limit=50`,
             )
             .then((r) => r.data)
-            .catch(() => ({ data: [], total: 0 }))
-        : Promise.resolve({ data: [], total: 0 }),
-      axiosAuth
-        .get<{ data: AmbassadorsNetworkPayload }>("/api/v1/stats/payments/ambassadors")
-        .then((r) => r.data.data)
-        .catch(
-          (): AmbassadorsNetworkPayload => ({
-            ambassadors: [],
-            recruits: [],
-          }),
-        ),
-      tab === "accruals"
+            .catch(() => emptyList)
+        : Promise.resolve(emptyList),
+      needsAmbassadors
+        ? axiosAuth
+            .get<{ data: AmbassadorsNetworkPayload }>("/api/v1/stats/payments/ambassadors")
+            .then((r) => r.data.data)
+            .catch(() => emptyAmbassadors)
+        : Promise.resolve(emptyAmbassadors),
+      needsAccruals
         ? axiosAuth
             .get<{ data: Record<string, unknown>[]; total: number }>(
               `/api/v1/stats/payments/ambassador-accruals?page=${page}&limit=50`,
             )
             .then((r) => r.data)
-            .catch(() => ({ data: [], total: 0 }))
-        : Promise.resolve({ data: [], total: 0 }),
-      axiosAuth.get("/api/v1/specialists").then((r) => r.data?.data ?? []).catch(() => []),
+            .catch(() => emptyList)
+        : Promise.resolve(emptyList),
     ]);
 
   return {
@@ -96,6 +114,5 @@ export const paymentsPageLoader = async ({ request }: LoaderFunctionArgs) => {
     subscriptions: subscriptionsRes,
     ambassadors: ambassadorsRes,
     accruals: accrualsRes,
-    specialists: specialistsRes,
   };
 };

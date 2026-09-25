@@ -226,6 +226,17 @@ export default function SpecialistsPage() {
       address_postal_code: rest.addressPostalCode || undefined,
       address_country: rest.addressCountry || undefined,
       trust_tier: rest.trustTier || undefined,
+      payout_rail_override: rest.payoutRailOverride || "auto",
+      payout_method: rest.payoutMethod || "none",
+      payout_details: {
+        account_holder: rest.payoutAccountHolder || undefined,
+        iban: rest.payoutIban || undefined,
+        bank_name: rest.payoutBankName || undefined,
+        wise_email: rest.payoutWiseEmail || undefined,
+        payoneer_email: rest.payoutPayoneerEmail || undefined,
+        other: rest.payoutOther || undefined,
+        currency: "eur",
+      },
     };
 
     setIsSubmittingSpecialistWithFile(true);
@@ -324,10 +335,10 @@ export default function SpecialistsPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Link
-              to="/specialists/booking-clicks"
-              className="inline-flex items-center justify-center rounded-xl border border-admin-border bg-admin-bg/50 px-4 py-2.5 text-sm font-medium text-admin-text-dim transition-colors hover:border-admin-primary/40 hover:text-admin-primary"
+              to="/specialists/booking"
+              className="inline-flex items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-medium text-amber-200 transition-colors hover:border-amber-500/50"
             >
-              {t("specialists.bookingAnalytics")}
+              {t("nav.bookingHealth")}
             </Link>
             <ButtonComponent
               variant="oracle"

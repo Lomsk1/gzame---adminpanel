@@ -1,6 +1,7 @@
 import type { Specialist, SpecialistCategory } from "../../types/specialist/specialist";
 import { AdminConfirmWrapper } from "../wrapper/wrapper";
 import { countryToFlag, DEFAULT_AVATAR, getCountryName } from "./constants";
+import { resolvePayoutRail } from "./payout-rail";
 import { SpecialistStatusBadge } from "./specialist-status-badge";
 
 function categoryTitle(c: SpecialistCategory | string): string {
@@ -18,6 +19,13 @@ interface Props {
 export function SpecialistTableRow({ specialist, onInspect, onEdit, onDelete }: Props) {
   const countries = (specialist.countries ?? []).slice(0, 3);
   const categories = Array.isArray(specialist.categories) ? specialist.categories : [];
+  const rail = resolvePayoutRail(specialist);
+  const d = specialist.payout_details;
+  const hasDest =
+    Boolean(d?.iban?.trim()) ||
+    Boolean(d?.routing_number?.trim() && d?.account_number?.trim()) ||
+    Boolean(d?.wise_email?.trim());
+  const missingPlatformDetails = rail === "platform" && !hasDest;
 
   return (
     <tr
@@ -71,6 +79,14 @@ export function SpecialistTableRow({ specialist, onInspect, onEdit, onDelete }: 
           )}
           {specialist.portal_enabled ? (
             <SpecialistStatusBadge variant="portal">Portal</SpecialistStatusBadge>
+          ) : null}
+          {specialist.portal_enabled ? (
+            <SpecialistStatusBadge variant={rail === "connect" ? "rail-connect" : "rail-platform"}>
+              {rail === "connect" ? "Connect" : "Platform"}
+            </SpecialistStatusBadge>
+          ) : null}
+          {missingPlatformDetails ? (
+            <SpecialistStatusBadge variant="kyc-pending">Payout?</SpecialistStatusBadge>
           ) : null}
         </div>
       </td>

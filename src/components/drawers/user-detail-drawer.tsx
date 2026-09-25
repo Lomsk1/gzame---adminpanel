@@ -5,12 +5,14 @@ import { PSYCHOTYPE_CONFIG, type Psychotype, type UsersDataType } from "../../ty
 import { ButtonComponent } from "../form/button";
 import { AdminConfirmWrapper } from "../wrapper/wrapper";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useRevalidator } from "react-router";
 import type { UserActivityLogsType } from "../../types/logss/log";
 import useUserStore from "../../store/user/user";
 import ButtonCloseDrawer from "../ui/button-close-drawer";
 import { useAdminT } from "../../store/locale/locale";
+import { displaySignupIp } from "../../helper/signup-ip";
 
 
 interface UserDetailDrawerProps {
@@ -92,7 +94,7 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
         }
     );
 
-    const signupIp = user.signup_ip?.trim() || "";
+    const signupIp = displaySignupIp(user.signup_ip) || "";
     const { data: ipPeersResponse, isLoading: ipPeersLoading } = useSWR<SignupIpPeersResponse>(
         signupIp
             ? `/api/v1/auth/users/by-signup-ip?ip=${encodeURIComponent(signupIp)}`
@@ -745,7 +747,7 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
 
             {/* --- INTEGRATED MODAL (Logic added here!) --- */}
             {showDirectiveModal && (
-                <div className="fixed inset-0 z-100 flex items-center justify-center p-4">
+                <div className="fixed inset-0 z-[9995] flex items-center justify-center p-4">
                     {/* Backdrop with heavier blur for focus */}
                     <div
                         className="absolute inset-0 bg-black/80 backdrop-blur-md admin-overlay-in"
@@ -851,15 +853,14 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
         return dossierBody;
     }
 
-    return (
-        <>
-            <div className="fixed inset-0 z-50 flex justify-end">
+    return createPortal(
+            <div className="fixed inset-0 z-[9990] flex justify-end">
                 <div className="absolute inset-0 bg-admin-bg/85 backdrop-blur-md admin-overlay-in" onClick={onClose} />
                 <div className="relative w-full max-w-md h-screen bg-admin-panel border-l border-admin-border flex flex-col shadow-2xl admin-drawer-in">
                     {dossierBody}
                 </div>
-            </div>
-        </>
+            </div>,
+            document.body,
     );
 };
 

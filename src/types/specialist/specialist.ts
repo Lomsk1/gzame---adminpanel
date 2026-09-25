@@ -49,6 +49,13 @@ export interface Specialist {
   user_id?: string;
   portal_user_email?: string;
   stripe_connect_account_id?: string;
+  booking_availability?: {
+    timezone?: string;
+    slot_minutes?: number;
+    min_notice_hours?: number;
+    weekly?: Array<{ day: number; enabled: boolean; start: string; end: string }>;
+  };
+  booking_blocked_ranges?: Array<{ start: string; end: string; reason?: string }>;
   is_ambassador?: boolean;
   ambassador_country_code?: string;
   ambassador_referral_code?: string;
@@ -62,6 +69,21 @@ export interface Specialist {
   address_city?: string;
   address_postal_code?: string;
   address_country?: string;
+  /** Auto = derive from country; force Connect or platform (manual N26/Wise). */
+  payout_rail_override?: "auto" | "connect" | "platform";
+  payout_method?: "none" | "bank" | "wise" | "payoneer" | "other";
+  payout_details?: {
+    account_holder?: string;
+    iban?: string;
+    bank_name?: string;
+    routing_number?: string;
+    account_number?: string;
+    account_type?: "checking" | "savings";
+    wise_email?: string;
+    payoneer_email?: string;
+    other?: string;
+    currency?: string;
+  };
   created_at?: string;
   updated_at?: string;
 }

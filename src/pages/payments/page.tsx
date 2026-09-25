@@ -1,4 +1,4 @@
-import { useLoaderData, useRevalidator, useSearchParams } from "react-router";
+import { useLoaderData, useRevalidator, useSearchParams, useNavigation } from "react-router";
 import { useState, useEffect } from "react";
 import axiosAuth from "../../helper/axios";
 import { GlassCard } from "../../components/cards/card-glass";
@@ -6,16 +6,36 @@ import { MetricCard } from "../../components/ui/psychotypeBadge";
 import { DisputeResolvePanel } from "../../components/payments/dispute-resolve-panel";
 import { BookingLedgerPanel } from "../../components/payments/booking-ledger-panel";
 import { AmbassadorNetworkPanel } from "../../components/payments/ambassador-network-panel";
+import { SpecialistPayoutsPanel } from "../../components/payments/specialist-payouts-panel";
 import type { paymentsPageLoader } from "../../features/payments/payments.loaders";
 import { formatPrice } from "../../components/specialists/constants";
 import { format } from "date-fns";
-import { AdminPageHeader, AdminPageShell } from "../../components/admin";
+import { AdminPageHeader, AdminPageShell, AdminInput, AdminCheckbox } from "../../components/admin";
 import { useAdminT } from "../../store/locale/locale";
 
-const PAYMENT_TABS = ["overview", "bookings", "subscriptions", "ambassadors", "accruals", "compliance"] as const;
+const PAYMENT_TABS = ["overview", "bookings", "payouts", "subscriptions", "ambassadors", "accruals", "compliance"] as const;
 
 function eur(cents: number) {
   return formatPrice(cents, "EUR");
+}
+
+function PaymentsLoadingSkeleton() {
+  return (
+    <div className="space-y-5 animate-pulse" aria-busy="true" aria-label="Loading">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {Array.from({ length: 8 }).map((_, i) => (
+          <div
+            key={i}
+            className="h-24 rounded-2xl border border-admin-border/40 bg-admin-panel/30"
+          />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="h-48 rounded-2xl border border-admin-border/40 bg-admin-panel/20" />
+        <div className="h-48 rounded-2xl border border-admin-border/40 bg-admin-panel/20" />
+      </div>
+    </div>
+  );
 }
 
 export default function PaymentsPage() {
@@ -24,7 +44,11 @@ export default function PaymentsPage() {
     useLoaderData() as Awaited<ReturnType<typeof paymentsPageLoader>>;
   const [searchParams, setSearchParams] = useSearchParams();
   const revalidator = useRevalidator();
+  const navigation = useNavigation();
   const activeTab = searchParams.get("tab") || tab || "overview";
+  const isLoading =
+    navigation.state === "loading" &&
+    (navigation.location?.pathname?.includes("/payments") ?? true);
 
   const setTab = (next: string) => {
     const p = new URLSearchParams(searchParams);
@@ -45,7 +69,8 @@ export default function PaymentsPage() {
             key={tabKey}
             type="button"
             onClick={() => setTab(tabKey)}
-            className={`rounded-xl px-4 py-2 text-sm font-semibold border transition-colors ${
+            disabled={isLoading}
+            className={`rounded-xl px-4 py-2 text-sm font-semibold border transition-colors disabled:opacity-60 ${
               activeTab === tabKey
                 ? "border-admin-primary bg-admin-primary/15 text-admin-primary"
                 : "border-admin-border text-admin-text-dim hover:text-admin-text"
@@ -56,7 +81,9 @@ export default function PaymentsPage() {
         ))}
       </div>
 
-      {activeTab === "overview" && overview ? (
+      {isLoading ? <PaymentsLoadingSkeleton /> : null}
+
+      {!isLoading && activeTab === "overview" && overview ? (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             <MetricCard label={t("payments.stats.subscribedUsers")} value={String(overview.subscribedUsers)} variant="primary" />
@@ -77,7 +104,48 @@ export default function PaymentsPage() {
               )}
               variant="accent"
             />
+            <MetricCard
+              label={t("payments.stats.payoutDue")}
+              value={eur(overview.payoutOps?.clearedDueCents ?? 0)}
+              variant="warning"
+            />
+            <MetricCard
+              label={t("payments.stats.payoutDueCount")}
+              value={String(overview.payoutOps?.dueCount ?? 0)}
+              variant="warning"
+            />
+            <MetricCard
+              label={t("payments.stats.platformRail")}
+              value={String(overview.payoutOps?.platformRail ?? 0)}
+              variant="accent"
+            />
+            <MetricCard
+              label={t("payments.stats.missingPayoutDetails")}
+              value={String(overview.payoutOps?.missingPayoutDetails ?? 0)}
+              variant="warning"
+            />
           </div>
+
+          {(overview.payoutOps?.dueCount ?? 0) > 0 ||
+          (overview.payoutOps?.missingPayoutDetails ?? 0) > 0 ? (
+            <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-admin-text">
+                  {t("payments.stats.payoutOpsTitle")}
+                </h2>
+                <p className="text-xs text-admin-text-dim mt-1">
+                  {t("payments.stats.payoutOpsHint")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab("payouts")}
+                className="rounded-xl px-4 py-2 text-sm font-semibold border border-admin-primary bg-admin-primary/15 text-admin-primary"
+              >
+                {t("payments.stats.openPayoutQueue")}
+              </button>
+            </GlassCard>
+          ) : null}
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <GlassCard className="p-4">
@@ -106,7 +174,7 @@ export default function PaymentsPage() {
         </>
       ) : null}
 
-      {activeTab === "bookings" ? (
+      {!isLoading && activeTab === "bookings" ? (
         <GlassCard className="p-4 overflow-x-auto">
           <div className="flex flex-wrap gap-2 mb-4">
             {["", "disputed", "paid", "released", "refunded"].map((s) => (
@@ -188,7 +256,11 @@ export default function PaymentsPage() {
         </GlassCard>
       ) : null}
 
-      {activeTab === "subscriptions" ? (
+      {!isLoading && activeTab === "payouts" ? (
+        <SpecialistPayoutsPanel onChanged={() => revalidator.revalidate()} />
+      ) : null}
+
+      {!isLoading && activeTab === "subscriptions" ? (
         <GlassCard className="p-4 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -225,11 +297,11 @@ export default function PaymentsPage() {
         </GlassCard>
       ) : null}
 
-      {activeTab === "ambassadors" ? (
+      {!isLoading && activeTab === "ambassadors" ? (
         <AmbassadorNetworkPanel ambassadors={ambassadors} t={t} eur={eur} onChanged={() => revalidator.revalidate()} />
       ) : null}
 
-      {activeTab === "accruals" ? (
+      {!isLoading && activeTab === "accruals" ? (
         <GlassCard className="p-4 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -277,7 +349,7 @@ export default function PaymentsPage() {
         </GlassCard>
       ) : null}
 
-      {activeTab === "compliance" ? (
+      {!isLoading && activeTab === "compliance" ? (
         <ComplianceTab />
       ) : null}
     </AdminPageShell>
@@ -361,14 +433,40 @@ function ComplianceTab() {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      <GlassCard className="p-4 space-y-3">
-        <h2 className="font-bold text-admin-text">{t("payments.compliance.morTitle")}</h2>
-        <p className="text-sm text-admin-text-dim">
-          {t("payments.compliance.morDesc")}
-        </p>
+    <div className="space-y-5">
+      <GlassCard className="p-5 sm:p-6 flex flex-col gap-5">
+        <div className="space-y-2">
+          <h2 className="text-base font-bold text-admin-text">
+            {t("payments.compliance.pageTitle")}
+          </h2>
+          <p className="text-sm text-admin-text-dim leading-relaxed max-w-4xl">
+            {t("payments.compliance.pageIntro")}
+          </p>
+        </div>
+        <div className="rounded-xl border border-admin-border/60 bg-admin-panel/40 p-4 sm:p-5 space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-admin-text-muted">
+            {t("payments.compliance.pageWhat")}
+          </p>
+          <ul className="space-y-2.5 text-sm text-admin-text-dim leading-relaxed list-disc pl-5">
+            <li>{t("payments.compliance.pageBulletMor")}</li>
+            <li>{t("payments.compliance.pageBulletRouting")}</li>
+            <li>{t("payments.compliance.pageBulletDac7")}</li>
+            <li>{t("payments.compliance.pageBulletReconcile")}</li>
+            <li>{t("payments.compliance.pageBulletCollusion")}</li>
+          </ul>
+        </div>
+      </GlassCard>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+      <GlassCard className="p-5 sm:p-6 flex flex-col gap-5">
+        <div className="space-y-2">
+          <h2 className="font-bold text-admin-text">{t("payments.compliance.morTitle")}</h2>
+          <p className="text-sm text-admin-text-dim leading-relaxed">
+            {t("payments.compliance.morDesc")}
+          </p>
+        </div>
         {morStatus ? (
-          <p className="text-xs font-mono text-admin-text">
+          <p className="rounded-lg border border-admin-border/50 bg-admin-bg/30 px-3.5 py-2.5 text-xs font-mono text-admin-text">
             {t("payments.compliance.statusLabel")} {String(morStatus.morLegalStatus)} · {t("payments.compliance.terms")} {String(morStatus.morTermsVersion)}
             {morStatus.morSignedOffAt
               ? ` · ${t("payments.compliance.signed")} ${format(new Date(String(morStatus.morSignedOffAt)), "PP")}`
@@ -376,15 +474,15 @@ function ComplianceTab() {
           </p>
         ) : null}
         {morStatus?.morLegalStatus !== "signed_off" ? (
-          <div className="space-y-2">
-            <input
-              className="w-full rounded-xl border border-admin-border bg-admin-panel/40 p-2 text-sm"
+          <div className="flex flex-col gap-4">
+            <AdminInput
+              label={t("payments.compliance.signedOffBy")}
               placeholder={t("payments.compliance.signedOffBy")}
               value={signedOffBy}
               onChange={(e) => setSignedOffBy(e.target.value)}
             />
-            <input
-              className="w-full rounded-xl border border-admin-border bg-admin-panel/40 p-2 text-sm"
+            <AdminInput
+              label={t("payments.compliance.lawyerRef")}
               placeholder={t("payments.compliance.lawyerRef")}
               value={lawyerRef}
               onChange={(e) => setLawyerRef(e.target.value)}
@@ -393,7 +491,7 @@ function ComplianceTab() {
               type="button"
               onClick={saveMorSignOff}
               disabled={savingMor || !signedOffBy.trim()}
-              className="rounded-xl px-4 py-2 text-sm font-semibold bg-admin-primary text-admin-bg disabled:opacity-50"
+              className="self-start rounded-xl px-4 py-2.5 text-sm font-semibold bg-admin-primary text-admin-bg disabled:opacity-50"
             >
               {savingMor ? t("payments.compliance.saving") : t("payments.compliance.recordSignOff")}
             </button>
@@ -403,70 +501,79 @@ function ComplianceTab() {
         )}
       </GlassCard>
 
-      <GlassCard className="p-4 space-y-3">
-        <h2 className="font-bold text-admin-text">{t("payments.compliance.routingTitle")}</h2>
-        <p className="text-sm text-admin-text-dim">
-          {t("payments.compliance.routingDesc")}
-        </p>
-        <label className="flex items-center gap-2 text-sm text-admin-text">
-          <input type="checkbox" checked={stripeTax} onChange={(e) => setStripeTax(e.target.checked)} />
-          {t("payments.compliance.stripeTax")}
-        </label>
-        <label className="flex items-center gap-2 text-sm text-admin-text">
-          <input type="checkbox" checked={sepaEnabled} onChange={(e) => setSepaEnabled(e.target.checked)} />
-          {t("payments.compliance.sepa")}
-        </label>
-        <div className="border-t border-admin-border/40 pt-3 space-y-2">
-          <h3 className="font-semibold text-admin-text text-sm">
-            {t("payments.compliance.subAcqTitle")}
-          </h3>
-          <p className="text-xs text-admin-text-dim">{t("payments.compliance.subAcqDesc")}</p>
-          <label className="flex items-center gap-2 text-sm text-admin-text">
-            <input
-              type="checkbox"
-              checked={subAcqEnabled}
-              onChange={(e) => setSubAcqEnabled(e.target.checked)}
-            />
-            {t("payments.compliance.subAcqEnabled")}
-          </label>
-          <label className="flex flex-col gap-1 text-sm text-admin-text max-w-xs">
-            {t("payments.compliance.subAcqCents")}
-            <input
-              type="number"
-              min={0}
-              step={1}
-              value={subAcqCents}
-              onChange={(e) => setSubAcqCents(Number(e.target.value) || 0)}
-              className="rounded-lg border border-admin-border bg-admin-bg px-3 py-2 text-sm"
-            />
-          </label>
+      <GlassCard className="p-5 sm:p-6 flex flex-col gap-5">
+        <div className="space-y-2">
+          <h2 className="font-bold text-admin-text">{t("payments.compliance.routingTitle")}</h2>
+          <p className="text-sm text-admin-text-dim leading-relaxed">
+            {t("payments.compliance.routingDesc")}
+          </p>
+        </div>
+        <div className="flex flex-col gap-3">
+          <AdminCheckbox
+            checked={stripeTax}
+            onChange={setStripeTax}
+            label={t("payments.compliance.stripeTax")}
+          />
+          <AdminCheckbox
+            checked={sepaEnabled}
+            onChange={setSepaEnabled}
+            label={t("payments.compliance.sepa")}
+          />
+        </div>
+        <div className="border-t border-admin-border/50 pt-5 flex flex-col gap-4">
+          <div className="space-y-2">
+            <h3 className="font-semibold text-admin-text text-sm">
+              {t("payments.compliance.subAcqTitle")}
+            </h3>
+            <p className="text-xs text-admin-text-dim leading-relaxed">
+              {t("payments.compliance.subAcqDesc")}
+            </p>
+          </div>
+          <AdminCheckbox
+            checked={subAcqEnabled}
+            onChange={setSubAcqEnabled}
+            label={t("payments.compliance.subAcqEnabled")}
+          />
+          <AdminInput
+            type="number"
+            min={0}
+            step={1}
+            label={t("payments.compliance.subAcqCents")}
+            value={subAcqCents}
+            onChange={(e) => setSubAcqCents(Number(e.target.value) || 0)}
+            wrapClassName="max-w-xs"
+            className="no-spinner"
+          />
         </div>
         <button
           type="button"
           onClick={savePlatformConfig}
           disabled={savingMor}
-          className="rounded-xl px-4 py-2 text-sm font-semibold border border-admin-border text-admin-text hover:bg-admin-bg/50 disabled:opacity-50"
+          className="self-start rounded-xl px-4 py-2.5 text-sm font-semibold border border-admin-border text-admin-text hover:bg-admin-bg/50 disabled:opacity-50"
         >
           {t("payments.compliance.saveRouting")}
         </button>
       </GlassCard>
 
-      <GlassCard className="p-4 space-y-3">
-        <h2 className="font-bold text-admin-text">{t("payments.compliance.dac7Title")}</h2>
-        <p className="text-sm text-admin-text-dim">
-          {t("payments.compliance.dac7Desc")}
-        </p>
+      <GlassCard className="p-5 sm:p-6 flex flex-col gap-5">
+        <div className="space-y-2">
+          <h2 className="font-bold text-admin-text">{t("payments.compliance.dac7Title")}</h2>
+          <p className="text-sm text-admin-text-dim leading-relaxed">
+            {t("payments.compliance.dac7Desc")}
+          </p>
+        </div>
         <button
           type="button"
           onClick={downloadDac7}
           disabled={downloading}
-          className="inline-flex rounded-xl px-4 py-2 text-sm font-semibold border border-admin-primary text-admin-primary hover:bg-admin-primary/10 disabled:opacity-50"
+          className="self-start inline-flex rounded-xl px-4 py-2.5 text-sm font-semibold border border-admin-primary text-admin-primary hover:bg-admin-primary/10 disabled:opacity-50"
         >
           {downloading ? t("earlyAccess.preparing") : t("payments.compliance.downloadCsv", { year })}
         </button>
       </GlassCard>
       <ReconcileCard />
       <CollusionGraphCard />
+      </div>
     </div>
   );
 }
@@ -491,29 +598,33 @@ function CollusionGraphCard() {
   };
 
   return (
-    <GlassCard className="p-4 space-y-3 lg:col-span-2">
-      <h2 className="font-bold text-admin-text">{t("payments.compliance.collusionTitle")}</h2>
-      <p className="text-sm text-admin-text-dim">
-        {t("payments.compliance.collusionDesc")}
-      </p>
-      <div className="flex gap-2">
-        <input
-          className="flex-1 rounded-xl border border-admin-border bg-admin-panel/40 p-2 text-sm font-mono"
+    <GlassCard className="p-5 sm:p-6 flex flex-col gap-5 lg:col-span-2">
+      <div className="space-y-2">
+        <h2 className="font-bold text-admin-text">{t("payments.compliance.collusionTitle")}</h2>
+        <p className="text-sm text-admin-text-dim leading-relaxed">
+          {t("payments.compliance.collusionDesc")}
+        </p>
+      </div>
+      <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+        <AdminInput
+          label={t("payments.compliance.userIdPlaceholder")}
           placeholder={t("payments.compliance.userIdPlaceholder")}
           value={userId}
           onChange={(e) => setUserId(e.target.value)}
+          wrapClassName="flex-1 sm:max-w-md"
+          className="font-mono"
         />
         <button
           type="button"
           onClick={load}
           disabled={loading || !userId.trim()}
-          className="rounded-xl px-4 py-2 text-sm font-semibold border border-admin-border text-admin-text hover:bg-admin-bg/50 disabled:opacity-50"
+          className="shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold border border-admin-border text-admin-text hover:bg-admin-bg/50 disabled:opacity-50"
         >
           {loading ? t("common.loading") : t("payments.compliance.loadGraph")}
         </button>
       </div>
       {graph ? (
-        <pre className="text-[10px] max-h-48 overflow-auto bg-black/30 p-2 rounded-lg text-admin-text-dim">
+        <pre className="text-[10px] max-h-48 overflow-auto bg-black/30 p-3 rounded-xl text-admin-text-dim">
           {JSON.stringify(graph, null, 2)}
         </pre>
       ) : null}
@@ -539,24 +650,28 @@ function ReconcileCard() {
   };
 
   return (
-    <GlassCard className="p-4 space-y-3">
-      <h2 className="font-bold text-admin-text">{t("payments.compliance.reconcileTitle")}</h2>
-      <p className="text-sm text-admin-text-dim">
-        {t("payments.compliance.reconcileDesc")}
-      </p>
+    <GlassCard className="p-5 sm:p-6 flex flex-col gap-5">
+      <div className="space-y-2">
+        <h2 className="font-bold text-admin-text">{t("payments.compliance.reconcileTitle")}</h2>
+        <p className="text-sm text-admin-text-dim leading-relaxed">
+          {t("payments.compliance.reconcileDesc")}
+        </p>
+      </div>
       <button
         type="button"
         onClick={load}
         disabled={loading}
-        className="rounded-xl px-4 py-2 text-sm font-semibold border border-admin-border text-admin-text hover:bg-admin-bg/50 disabled:opacity-50"
+        className="self-start rounded-xl px-4 py-2.5 text-sm font-semibold border border-admin-border text-admin-text hover:bg-admin-bg/50 disabled:opacity-50"
       >
         {loading ? t("payments.compliance.checking") : t("payments.compliance.runCheck")}
       </button>
       {rows.length === 0 && !loading ? (
-        <p className="text-xs text-admin-text-dim">{t("payments.compliance.noMismatches")}</p>
+        <p className="rounded-lg border border-admin-border/40 bg-admin-bg/25 px-3.5 py-2.5 text-xs text-admin-text-dim">
+          {t("payments.compliance.noMismatches")}
+        </p>
       ) : null}
       {rows.length > 0 ? (
-        <ul className="text-xs space-y-1 font-mono text-amber-300">
+        <ul className="text-xs space-y-2 font-mono text-amber-300">
           {rows.map((r) => (
             <li key={String(r.bookingId)}>
               {t("payments.compliance.mismatchLine", {

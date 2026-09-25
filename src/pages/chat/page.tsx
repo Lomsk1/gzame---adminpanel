@@ -1,7 +1,9 @@
 import { useState, useCallback, Suspense, useEffect, useMemo } from "react";
 import { Await, useFetcher, useLoaderData, useNavigate, useRevalidator } from "react-router";
+import { toast } from "sonner";
 import useUserStore from "../../store/user/user";
 import { useChatSocket } from "../../hooks/useChatSocket";
+import { useAdminDirectChat } from "../../hooks/useAdminDirectChat";
 import { GlassCard } from "../../components/cards/card-glass";
 import { ChatRoomList } from "../../components/chat/room-list";
 import { ChatHeader } from "../../components/chat/header";
@@ -9,6 +11,7 @@ import { MessageList } from "../../components/chat/message-list";
 import { MessageInput } from "../../components/chat/message-input";
 import { OnlineUsersPanel } from "../../components/chat/online-user-panel";
 import { AvatarMenu } from "../../components/chat/avatar-menu";
+import { DirectConversationList } from "../../components/chat/direct-list";
 import { ChatRoomEditorDrawer, type ChatRoomFormData } from "../../components/drawers/room-drawer";
 import { deleteRoom } from "../../features/chat/chats.loaders";
 import {
@@ -26,6 +29,7 @@ import { AdminPageHeader, AdminPageShell } from "../../components/admin";
 import { useAdminT } from "../../store/locale/locale";
 
 type AdminRoom = RoomsTypes["data"][number];
+type ChatMode = "rooms" | "direct";
 
 const isPublicRoom = (room: AdminRoom) => room.is_public && room.type !== "private";
 
@@ -37,6 +41,7 @@ export default function AdminChatPage() {
   const fetcher = useFetcher();
   const revalidator = useRevalidator();
 
+  const [mode, setMode] = useState<ChatMode>("rooms");
   const [activeRoom, setActiveRoom] = useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [editingRooms, setEditingRooms] = useState<ChatRoomFormData | null>(null);
@@ -50,7 +55,8 @@ export default function AdminChatPage() {
   const [newBlockedWord, setNewBlockedWord] = useState("");
   const isAdmin = user?.role === "admin";
 
-  const socketData = useChatSocket(activeRoom);
+  const socketData = useChatSocket(mode === "rooms" ? activeRoom : null);
+  const direct = useAdminDirectChat();
 
   useEffect(() => {
     roomsData
@@ -98,6 +104,21 @@ export default function AdminChatPage() {
     setAvatarMenuAnchor(null);
     navigate("/users", { state: { openUserId: userId } });
   }, [navigate]);
+
+  const handleOpenChat = useCallback(
+    async (userId: string, nickname?: string) => {
+      setAvatarMenuUser(null);
+      setAvatarMenuAnchor(null);
+      setMode("direct");
+      try {
+        await direct.openChatWithUser(userId, nickname);
+        toast.success(t("chat.dmOpened"));
+      } catch {
+        toast.error(t("chat.dmOpenFailed"));
+      }
+    },
+    [direct, t],
+  );
 
   const handleAvatarClick = useCallback((u: { _id: string; nickname?: string; avatar_url?: string }, anchorEl: HTMLElement) => {
     if (u._id === user?._id) return;
@@ -156,8 +177,12 @@ export default function AdminChatPage() {
   }, [newBlockedWord, refreshModerationData]);
 
   const handleSendMessage = useCallback((content: string) => {
+    if (mode === "direct") {
+      void direct.send(content);
+      return;
+    }
     socketData.sendMessage(content);
-  }, [socketData]);
+  }, [mode, direct, socketData]);
 
   if (!user) {
     return (
@@ -166,6 +191,17 @@ export default function AdminChatPage() {
       </div>
     );
   }
+
+  const connectionOk = mode === "direct" ? direct.isConnected : socketData.isConnected;
+
+  const isDirectParticipant = useMemo(() => {
+    if (!direct.activeConversationId || !user?._id) return false;
+    const conv = direct.conversations.find((c) => c._id === direct.activeConversationId);
+    if (!conv) return true; // newly opened before list refresh
+    return (conv.participants ?? []).some((p) => p._id === user._id);
+  }, [direct.activeConversationId, direct.conversations, user?._id]);
+
+  const canSendDirect = isDirectParticipant && !direct.sending;
 
   return (
     <AdminPageShell noPadding className="space-y-6 p-2">
@@ -179,123 +215,257 @@ export default function AdminChatPage() {
         }
       />
 
+      <div className="flex flex-wrap gap-2">
+        {([
+          { id: "rooms" as const, label: t("chat.tabRooms") },
+          { id: "direct" as const, label: t("chat.tabDirect") },
+        ]).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setMode(tab.id)}
+            className={`rounded-xl px-4 py-2 text-sm font-semibold border transition-colors ${
+              mode === tab.id
+                ? "border-admin-primary bg-admin-primary/15 text-admin-primary"
+                : "border-admin-border text-admin-text-dim hover:text-admin-text"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       <section className="grid grid-cols-1 md:grid-cols-4 gap-4 admin-fade-up" style={{ animationDelay: "80ms" }}>
-        <MetricCard label={t("chat.scope")} value={t("chat.scopePublic")} />
-        <MetricCard label={t("chat.rooms")} value={String(publicRoomCount)} />
-        <MetricCard label={t("chat.onlineUsers")} value={String(socketData.onlineUsers.length)} />
-        <MetricCard label={t("chat.connection")} value={socketData.isConnected ? t("chat.healthy") : t("chat.reconnecting")} />
+        <MetricCard
+          label={t("chat.scope")}
+          value={mode === "direct" ? t("chat.scopeDirect") : t("chat.scopePublic")}
+        />
+        <MetricCard
+          label={mode === "direct" ? t("chat.conversations") : t("chat.rooms")}
+          value={String(mode === "direct" ? direct.conversations.length : publicRoomCount)}
+        />
+        <MetricCard
+          label={t("chat.onlineUsers")}
+          value={String(mode === "rooms" ? socketData.onlineUsers.length : "—")}
+        />
+        <MetricCard
+          label={t("chat.connection")}
+          value={connectionOk ? t("chat.healthy") : t("chat.reconnecting")}
+        />
       </section>
+
+      {direct.error ? (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-sm text-rose-200">
+          {direct.error}
+          <button type="button" className="ml-3 underline" onClick={() => direct.setError(null)}>
+            dismiss
+          </button>
+        </div>
+      ) : null}
 
       <section className="grid grid-cols-1 xl:grid-cols-12 gap-5 min-h-[70vh]">
         <div className="xl:col-span-3">
           <div className="h-full min-h-[65vh]">
-            <Suspense
-              fallback={
-                <GlassCard className="h-full">
-                  <div className="space-y-3 animate-pulse">
-                    <div className="h-4 w-32 rounded bg-admin-primary/20" />
-                    {[...Array(6)].map((_, i) => (
-                      <div key={i} className="h-12 rounded-lg bg-admin-bg/40" />
-                    ))}
+            {mode === "rooms" ? (
+              <Suspense
+                fallback={
+                  <GlassCard className="h-full">
+                    <div className="space-y-3 animate-pulse">
+                      <div className="h-4 w-32 rounded bg-admin-primary/20" />
+                      {[...Array(6)].map((_, i) => (
+                        <div key={i} className="h-12 rounded-lg bg-admin-bg/40" />
+                      ))}
+                    </div>
+                  </GlassCard>
+                }
+              >
+                <Await resolve={roomsData}>
+                  {(resolvedData: RoomsTypes) => {
+                    const publicRooms = (Array.isArray(resolvedData?.data) ? resolvedData.data : []).filter(isPublicRoom);
+                    return (
+                      <ChatRoomList
+                        rooms={publicRooms}
+                        activeRoom={activeRoom}
+                        onSelectRoom={(id) => {
+                          setActiveRoom(id);
+                        }}
+                        onCreateRoom={() => setIsDrawerOpen(true)}
+                        title={t("chat.roomDirectory")}
+                        description={t("chat.roomDirectoryDesc")}
+                        emptyMessage={t("chat.noPublicRooms")}
+                      />
+                    );
+                  }}
+                </Await>
+              </Suspense>
+            ) : (
+              <GlassCard className="h-full overflow-hidden border-admin-border/40" noContentPadding>
+                <div className="flex h-full flex-col">
+                  <div className="border-b border-admin-border/40 px-4 py-3">
+                    <h3 className="text-sm font-semibold text-admin-text">{t("chat.directInbox")}</h3>
+                    <p className="text-[11px] text-admin-text-dim">{t("chat.directInboxDesc")}</p>
                   </div>
-                </GlassCard>
-              }
-            >
-              <Await resolve={roomsData}>
-                {(resolvedData: RoomsTypes) => {
-                  const publicRooms = (Array.isArray(resolvedData?.data) ? resolvedData.data : []).filter(isPublicRoom);
-                  return (
-                    <ChatRoomList
-                      rooms={publicRooms}
-                      activeRoom={activeRoom}
-                      onSelectRoom={(id) => {
-                        setActiveRoom(id);
-                      }}
-                      onCreateRoom={() => setIsDrawerOpen(true)}
-                      title={t("chat.roomDirectory")}
-                      description={t("chat.roomDirectoryDesc")}
-                      emptyMessage={t("chat.noPublicRooms")}
-                    />
-                  );
-                }}
-              </Await>
-            </Suspense>
+                  <DirectConversationList
+                    conversations={direct.conversations}
+                    activeConversationId={direct.activeConversationId}
+                    currentUserId={user._id}
+                    loading={direct.loadingList}
+                    onSelect={(id, title) => {
+                      void direct.openConversation(id, title);
+                    }}
+                  />
+                </div>
+              </GlassCard>
+            )}
           </div>
         </div>
 
         <div className="xl:col-span-6">
           <GlassCard className="h-[70vh] overflow-hidden border-admin-border/40" noContentPadding>
-            <Suspense
-              fallback={
-                <div className="h-full flex items-center justify-center text-sm text-admin-text-dim">
-                  {t("chat.loadingRoom")}
-                </div>
-              }
-            >
-              <Await resolve={roomsData}>
-                {(resolvedData: RoomsTypes) => {
-                  const publicRooms = (Array.isArray(resolvedData?.data) ? resolvedData.data : []).filter(isPublicRoom);
-                  const currentRoom = publicRooms.find((room) => room._id === activeRoom);
+            {mode === "rooms" ? (
+              <Suspense
+                fallback={
+                  <div className="h-full flex items-center justify-center text-sm text-admin-text-dim">
+                    {t("chat.loadingRoom")}
+                  </div>
+                }
+              >
+                <Await resolve={roomsData}>
+                  {(resolvedData: RoomsTypes) => {
+                    const publicRooms = (Array.isArray(resolvedData?.data) ? resolvedData.data : []).filter(isPublicRoom);
+                    const currentRoom = publicRooms.find((room) => room._id === activeRoom);
 
-                  if (!currentRoom) {
+                    if (!currentRoom) {
+                      return (
+                        <div className="h-full flex items-center justify-center p-6 text-center">
+                          <div>
+                            <h3 className="text-lg font-bold text-admin-text">{t("chat.noRoomSelected")}</h3>
+                            <p className="mt-2 text-sm text-admin-text-dim">
+                              {t("chat.selectRoomHint")}
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     return (
-                      <div className="h-full flex items-center justify-center p-6 text-center">
-                        <div>
-                          <h3 className="text-lg font-bold text-admin-text">{t("chat.noRoomSelected")}</h3>
-                          <p className="mt-2 text-sm text-admin-text-dim">
-                            {t("chat.selectRoomHint")}
-                          </p>
+                      <div className="h-full min-h-0 flex flex-col">
+                        <ChatHeader
+                          roomName={currentRoom.name}
+                          roomType={t("chat.roomTypePublic")}
+                          participantCount={socketData.onlineUsers.length}
+                          isConnected={socketData.isConnected}
+                          onRefresh={socketData.reconnect}
+                          onDelete={handleTerminateRoom}
+                        />
+
+                        <MessageList
+                          messages={socketData.messages}
+                          currentUserId={user._id}
+                          canDeleteAnyMessage={user.role === "admin"}
+                          onDeleteMessage={socketData.deleteMessage}
+                          onAvatarClick={user.role === "admin" ? handleAvatarClick : undefined}
+                          onLoadOlder={socketData.loadOlderMessages}
+                          hasMoreOlder={socketData.hasMoreOlder}
+                          loadingOlder={socketData.loadingOlder}
+                        />
+
+                        <div className="border-t border-admin-border/30 bg-admin-panel/30 p-4">
+                          <MessageInput
+                            onSubmit={handleSendMessage}
+                            onTypingStart={socketData.startTyping}
+                            onTypingStop={socketData.stopTyping}
+                            isConnected={socketData.isConnected}
+                            placeholder={t("chat.typeInRoom")}
+                          />
                         </div>
                       </div>
                     );
-                  }
+                  }}
+                </Await>
+              </Suspense>
+            ) : !direct.activeConversationId ? (
+              <div className="h-full flex items-center justify-center p-6 text-center">
+                <div>
+                  <h3 className="text-lg font-bold text-admin-text">{t("chat.noDmSelected")}</h3>
+                  <p className="mt-2 text-sm text-admin-text-dim max-w-sm mx-auto">
+                    {t("chat.selectDmHint")}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="h-full min-h-0 flex flex-col">
+                <ChatHeader
+                  roomName={direct.activeTitle || t("chat.directChat")}
+                  roomType={t("chat.roomTypeDirect")}
+                  participantCount={2}
+                  isConnected={direct.isConnected}
+                  onRefresh={() => {
+                    if (direct.activeConversationId) {
+                      void direct.openConversation(direct.activeConversationId, direct.activeTitle);
+                    }
+                  }}
+                  onDelete={() => {
+                    if (confirm(t("chat.deleteDmConfirm"))) {
+                      void direct.deleteConversation();
+                    }
+                  }}
+                />
 
-                  return (
-                    <div className="h-full min-h-0 flex flex-col">
-                      <ChatHeader
-                        roomName={currentRoom.name}
-                        roomType={t("chat.roomTypePublic")}
-                        participantCount={socketData.onlineUsers.length}
-                        isConnected={socketData.isConnected}
-                        onRefresh={socketData.reconnect}
-                        onDelete={handleTerminateRoom}
-                      />
+                {direct.loadingMessages ? (
+                  <div className="flex-1 flex items-center justify-center text-sm text-admin-text-dim">
+                    {t("chat.loadingRoom")}
+                  </div>
+                ) : (
+                  <MessageList
+                    messages={direct.messages}
+                    currentUserId={user._id}
+                    canDeleteAnyMessage
+                    onDeleteMessage={(id) => void direct.deleteMessage(id)}
+                    onAvatarClick={handleAvatarClick}
+                    onLoadOlder={direct.loadOlderMessages}
+                    hasMoreOlder={direct.hasMoreOlder}
+                    loadingOlder={direct.loadingOlder}
+                  />
+                )}
 
-                      <MessageList
-                        messages={socketData.messages}
-                        currentUserId={user._id}
-                        canDeleteAnyMessage={user.role === "admin"}
-                        onDeleteMessage={socketData.deleteMessage}
-                        onAvatarClick={user.role === "admin" ? handleAvatarClick : undefined}
-                        onLoadOlder={socketData.loadOlderMessages}
-                        hasMoreOlder={socketData.hasMoreOlder}
-                        loadingOlder={socketData.loadingOlder}
-                      />
-
-                      <div className="border-t border-admin-border/30 bg-admin-panel/30 p-4">
-                        <MessageInput
-                          onSubmit={handleSendMessage}
-                          onTypingStart={socketData.startTyping}
-                          onTypingStop={socketData.stopTyping}
-                          isConnected={socketData.isConnected}
-                        />
-                      </div>
-                    </div>
-                  );
-                }}
-              </Await>
-            </Suspense>
+                <div className="border-t border-admin-border/30 bg-admin-panel/30 p-4">
+                  <MessageInput
+                    onSubmit={handleSendMessage}
+                    onTypingStart={() => {}}
+                    onTypingStop={() => {}}
+                    isConnected={canSendDirect}
+                    placeholder={
+                      isDirectParticipant
+                        ? t("chat.typeDirect")
+                        : t("chat.dmReadOnly")
+                    }
+                  />
+                </div>
+              </div>
+            )}
           </GlassCard>
         </div>
 
         <div className="xl:col-span-3 space-y-4">
-          <GlassCard className="h-[38vh] overflow-hidden border-admin-border/40">
-            <OnlineUsersPanel
-              users={socketData.onlineUsers}
-              title={t("chat.participants")}
-              onAvatarClick={user.role === "admin" ? (u, el) => handleAvatarClick(u, el) : undefined}
-            />
-          </GlassCard>
+          {mode === "rooms" ? (
+            <GlassCard className="h-[38vh] overflow-hidden border-admin-border/40">
+              <OnlineUsersPanel
+                users={socketData.onlineUsers}
+                title={t("chat.participants")}
+                onAvatarClick={user.role === "admin" ? (u, el) => handleAvatarClick(u, el) : undefined}
+              />
+            </GlassCard>
+          ) : (
+            <GlassCard className="border-admin-border/40">
+              <h4 className="text-sm font-semibold text-admin-text mb-2">{t("chat.dmTipsTitle")}</h4>
+              <ul className="space-y-2 text-xs text-admin-text-dim list-disc pl-4">
+                <li>{t("chat.dmTip1")}</li>
+                <li>{t("chat.dmTip2")}</li>
+                <li>{t("chat.dmTip3")}</li>
+              </ul>
+            </GlassCard>
+          )}
 
           {isAdmin && (
             <GlassCard className="border-admin-border/40">
@@ -374,6 +544,7 @@ export default function AdminChatPage() {
           setAvatarMenuAnchor(null);
         }}
         onOpenProfile={handleOpenProfile}
+        onOpenChat={handleOpenChat}
         isChatBlocked={avatarMenuUser ? blockedUserIdSet.has(avatarMenuUser._id) : false}
         onToggleChatBlock={handleToggleChatBlock}
       />

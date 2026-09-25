@@ -12,6 +12,7 @@ interface AvatarMenuProps {
   user: ChatUserMinimal | null;
   onClose: () => void;
   onOpenProfile: (userId: string) => void;
+  onOpenChat?: (userId: string, nickname?: string) => void;
   isChatBlocked?: boolean;
   onToggleChatBlock?: (userId: string, shouldBlock: boolean) => void;
 }
@@ -24,6 +25,7 @@ export const AvatarMenu: React.FC<AvatarMenuProps> = ({
   user,
   onClose,
   onOpenProfile,
+  onOpenChat,
   isChatBlocked = false,
   onToggleChatBlock,
 }) => {
@@ -56,10 +58,10 @@ export const AvatarMenu: React.FC<AvatarMenuProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-40" aria-hidden />
+      <div className="fixed inset-0 z-[9990]" aria-hidden />
       <div
         ref={menuRef}
-        className="fixed z-50 min-w-56 rounded-xl border border-admin-border bg-admin-panel p-2 shadow-xl admin-dialog-in"
+        className="fixed z-[9991] min-w-56 rounded-xl border border-admin-border bg-admin-panel p-2 shadow-xl admin-dialog-in"
         style={
           anchorEl
             ? {
@@ -80,6 +82,20 @@ export const AvatarMenu: React.FC<AvatarMenuProps> = ({
             {user.nickname}
           </span>
         </div>
+        {onOpenChat ? (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenChat(user._id, user.nickname);
+              onClose();
+            }}
+            className="w-full text-left px-3 py-2 text-sm text-admin-text hover:bg-admin-primary/10 rounded-lg transition-colors flex items-center gap-2"
+            role="menuitem"
+          >
+            <span className="text-admin-primary">💬</span>
+            Open chat with them
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => {

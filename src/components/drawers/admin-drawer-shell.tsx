@@ -1,4 +1,5 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import ButtonCloseDrawer from "../ui/button-close-drawer";
 import { useAdminT } from "../../store/locale/locale";
 
@@ -27,8 +28,8 @@ export const AdminDrawerShell = ({
 
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end admin-overlay-in">
+  return createPortal(
+    <div className="fixed inset-0 z-[9990] flex justify-end admin-overlay-in">
       <button
         type="button"
         className="absolute inset-0 bg-black/60 backdrop-blur-sm"
@@ -71,6 +72,7 @@ export const AdminDrawerShell = ({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

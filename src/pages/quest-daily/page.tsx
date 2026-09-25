@@ -1,4 +1,5 @@
 import { Suspense, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLoaderData, Await } from "react-router";
 import {
     Activity, User, CheckCircle2, Terminal, Binary, X, Zap, Ghost, Copy
@@ -127,8 +128,8 @@ function PayloadInspector({ data, onClose }: { data: QuestDailyTypes['data'][0],
         setTimeout(() => setCopied(false), 2000);
     };
 
-    return (
-        <div className="fixed inset-0 z-100 flex items-center justify-end bg-black/80 backdrop-blur-sm p-4 admin-overlay-in">
+    return createPortal(
+        <div className="fixed inset-0 z-[9990] flex items-center justify-end bg-black/80 backdrop-blur-sm p-4 admin-overlay-in">
             <div className="w-full max-w-xl h-full bg-admin-bg border border-admin-primary/30 shadow-2xl flex flex-col admin-drawer-in">
                 <div className="p-4 border-b border-admin-border flex justify-between items-center bg-admin-panel">
                     <div className="flex items-center gap-3">
@@ -159,7 +160,8 @@ function PayloadInspector({ data, onClose }: { data: QuestDailyTypes['data'][0],
                     </button>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 }
 

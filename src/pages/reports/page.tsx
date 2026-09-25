@@ -121,7 +121,7 @@ export default function ReportsPage() {
         revalidator.revalidate();
       } catch (e) {
         const msg =
-          e instanceof Error ? e.message : "Action failed";
+          e instanceof Error ? e.message : t("reports.errAction");
         toast.error(msg);
       } finally {
         setBusy(null);
@@ -154,7 +154,7 @@ export default function ReportsPage() {
       setPendingConfirm(null);
       revalidator.revalidate();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed");
+      toast.error(e instanceof Error ? e.message : t("reports.errGeneric"));
     } finally {
       setBusy(null);
     }
@@ -169,7 +169,7 @@ export default function ReportsPage() {
       });
       toast.success(t("reports.notesSaved"));
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed");
+      toast.error(e instanceof Error ? e.message : t("reports.errGeneric"));
     } finally {
       setBusy(null);
     }
@@ -178,7 +178,7 @@ export default function ReportsPage() {
   const confirmCopy = useMemo(() => {
     if (!pendingConfirm || !booking) return null;
     const total = formatReportEur(reportTotalCents(booking));
-    const service = booking.service_snapshot?.title ?? "Consultation";
+    const service = booking.service_snapshot?.title ?? t("reports.consultationFallback");
 
     if (pendingConfirm.type === "info") {
       return {

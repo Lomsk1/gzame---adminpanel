@@ -35,8 +35,8 @@ import { chatActions } from "./features/chat/chat.actions";
 import SpecialistsPage from "./pages/specialists/page";
 import { specialistsPageLoader } from "./features/specialists/specialists.loaders";
 import { specialistsPageAction } from "./features/specialists/specialists-page.actions";
-import BookingClicksPage from "./pages/specialists/booking-clicks";
-import { bookingClicksPageLoader } from "./features/specialists/booking-clicks.loaders";
+import BookingHealthPage from "./pages/specialists/booking-health";
+import { bookingHealthPageLoader } from "./features/specialists/booking-health.loaders";
 import EarlyAccessPage from "./pages/early-access/page";
 import { earlyAccessPageLoader } from "./features/early-access/early-access.loaders";
 import NotificationBroadcastPage from "./pages/notification-broadcast/page";
@@ -160,9 +160,9 @@ export const router = createBrowserRouter([
         action: specialistsPageAction
       },
       {
-        path: "specialists/booking-clicks",
-        element: <BookingClicksPage />,
-        loader: bookingClicksPageLoader
+        path: "specialists/booking",
+        element: <BookingHealthPage />,
+        loader: bookingHealthPageLoader,
       },
       {
         path: "payments",

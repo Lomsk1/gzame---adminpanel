@@ -89,6 +89,7 @@ export interface UserDataType {
   lastStreakCheckDate: Date;
 
   role: "admin" | "user" | "specialist";
+  avatar_url?: string;
   signup_ip?: string;
 
   password: string;

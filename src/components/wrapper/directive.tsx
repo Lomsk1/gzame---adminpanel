@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { ButtonComponent } from "../form/button";
 import { toast } from "sonner";
 import axiosAuth from "../../helper/axios";
@@ -54,15 +55,11 @@ export const DirectiveModal = ({ isOpen, onClose, recipient }: DirectiveModalPro
         }
     };
 
-    return (
-        <div className="fixed inset-0 z-100 flex items-center justify-center p-4">
-            {/* Backdrop */}
+    return createPortal(
+        <div className="fixed inset-0 z-[9995] flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-black/60 backdrop-blur-sm admin-overlay-in" onClick={onClose} />
 
-            {/* Modal Body */}
             <div className="relative w-full max-w-md bg-admin-panel border border-admin-border shadow-2xl flex flex-col overflow-hidden admin-dialog-in">
-
-                {/* Header */}
                 <div className="p-4 border-b border-admin-border bg-admin-primary/5 flex justify-between items-center text-admin-primary">
                     <div className="flex items-center gap-3">
                         <div className="h-2 w-2 rounded-full bg-admin-primary animate-pulse" />
@@ -75,7 +72,6 @@ export const DirectiveModal = ({ isOpen, onClose, recipient }: DirectiveModalPro
                 </div>
 
                 <div className="p-6 space-y-6 bg-admin-bg/20">
-                    {/* Priority Selector */}
                     <div className="space-y-2">
                         <label className="text-[9px] font-black text-admin-text-dim uppercase tracking-widest">Priority_Level</label>
                         <div className="grid grid-cols-3 gap-2">
@@ -94,7 +90,6 @@ export const DirectiveModal = ({ isOpen, onClose, recipient }: DirectiveModalPro
                         </div>
                     </div>
 
-                    {/* Message Input */}
                     <div className="space-y-2">
                         <label className="text-[9px] font-black text-admin-text-dim uppercase tracking-widest text-right block">Message_Payload</label>
                         <textarea
@@ -107,7 +102,6 @@ export const DirectiveModal = ({ isOpen, onClose, recipient }: DirectiveModalPro
                     </div>
                 </div>
 
-                {/* Footer */}
                 <div className="p-4 bg-admin-bg/60 border-t border-admin-border flex gap-3">
                     <ButtonComponent variant="secondary" onClick={onClose} className="flex-1 text-[10px] uppercase font-black">
                         ABORT
@@ -122,6 +116,7 @@ export const DirectiveModal = ({ isOpen, onClose, recipient }: DirectiveModalPro
                     </ButtonComponent>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 };

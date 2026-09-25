@@ -3,11 +3,10 @@ import { DEFAULT_ADMIN_LOCALE } from "./config";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import ka from "./locales/ka.json";
-import ja from "./locales/ja.json";
 
 export type AdminMessages = typeof en;
 
-const catalogs: Record<AdminLocale, AdminMessages> = { en, ru, ka, ja };
+const catalogs: Record<AdminLocale, AdminMessages> = { en, ru, ka };
 
 export function getAdminMessages(locale: AdminLocale): AdminMessages {
   return catalogs[locale] ?? catalogs[DEFAULT_ADMIN_LOCALE];

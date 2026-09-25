@@ -15,7 +15,6 @@ import {
   CalendarDays,
   MessageSquare,
   Stethoscope,
-  MousePointerClick,
   CreditCard,
   AlertTriangle,
   Radio,
@@ -24,10 +23,17 @@ import {
   Cpu,
   Newspaper,
   Activity,
+  CalendarClock,
 } from "lucide-react";
 import type { AdminMessages } from "../../i18n/translations";
 
-export const NAV_EXACT_MATCH = new Set(["/", "/ai", "/specialists", "/users"]);
+/** Exact pathname match (avoid parent routes lighting up child routes). */
+export const NAV_EXACT_MATCH = new Set([
+  "/",
+  "/ai",
+  "/specialists",
+  "/users",
+]);
 
 export type NavLinkDef = {
   to: string;
@@ -40,10 +46,41 @@ export type NavGroupDef = {
   links: NavLinkDef[];
 };
 
+/**
+ * Sidebar order: operations first (specialists / marketplace), then users,
+ * product content, AI tooling, growth systems.
+ */
 export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
   {
     labelKey: "nav.groups.overview",
     links: [{ to: "/", labelKey: "nav.dashboard", icon: LayoutDashboard }],
+  },
+  {
+    labelKey: "nav.groups.specialists",
+    links: [
+      { to: "/specialists", labelKey: "nav.specialists", icon: Stethoscope },
+      { to: "/specialists/booking", labelKey: "nav.bookingHealth", icon: CalendarClock },
+    ],
+  },
+  {
+    labelKey: "nav.groups.marketplace",
+    links: [
+      { to: "/payments", labelKey: "nav.payments", icon: CreditCard },
+      { to: "/reports", labelKey: "nav.reports", icon: AlertTriangle },
+    ],
+  },
+  {
+    labelKey: "nav.groups.users",
+    links: [
+      { to: "/users", labelKey: "nav.users", icon: Users },
+      { to: "/users/ip-intel", labelKey: "nav.ipIntel", icon: Flag },
+      { to: "/levels", labelKey: "nav.levels", icon: TrendingUp },
+      { to: "/early-access", labelKey: "nav.earlyAccess", icon: UserPlus },
+    ],
+  },
+  {
+    labelKey: "nav.groups.community",
+    links: [{ to: "/rooms", labelKey: "nav.chat", icon: MessageSquare }],
   },
   {
     labelKey: "nav.groups.ai",
@@ -54,15 +91,6 @@ export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
       { to: "/ai/memory", labelKey: "nav.aiMemory", icon: Brain },
       { to: "/ai", labelKey: "nav.aiOracle", icon: Sparkles },
       { to: "/ai/logs", labelKey: "nav.aiLogs", icon: ScrollText },
-    ],
-  },
-  {
-    labelKey: "nav.groups.users",
-    links: [
-      { to: "/users", labelKey: "nav.users", icon: Users },
-      { to: "/users/ip-intel", labelKey: "nav.ipIntel", icon: Flag },
-      { to: "/levels", labelKey: "nav.levels", icon: TrendingUp },
-      { to: "/early-access", labelKey: "nav.earlyAccess", icon: UserPlus },
     ],
   },
   {
@@ -77,16 +105,6 @@ export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
     links: [
       { to: "/quests", labelKey: "nav.quests", icon: Target },
       { to: "/daily-quests", labelKey: "nav.dailyQuests", icon: CalendarDays },
-    ],
-  },
-  {
-    labelKey: "nav.groups.community",
-    links: [
-      { to: "/rooms", labelKey: "nav.chat", icon: MessageSquare },
-      { to: "/specialists", labelKey: "nav.specialists", icon: Stethoscope },
-      { to: "/specialists/booking-clicks", labelKey: "nav.bookingClicks", icon: MousePointerClick },
-      { to: "/payments", labelKey: "nav.payments", icon: CreditCard },
-      { to: "/reports", labelKey: "nav.reports", icon: AlertTriangle },
     ],
   },
   {

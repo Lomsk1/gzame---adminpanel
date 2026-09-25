@@ -10,7 +10,7 @@ interface MessageInputProps {
 }
 
 export const MessageInput: React.FC<MessageInputProps> = ({
-    onSubmit, isConnected
+    onSubmit, isConnected, placeholder
 }) => {
     const [input, setInput] = useState("");
     const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -18,8 +18,9 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     const handleSubmit = (e?: React.FormEvent) => {
         e?.preventDefault();
         if (!input.trim() || !isConnected) return;
-        onSubmit(input.trim());
+        const value = input.trim();
         setInput("");
+        onSubmit(value);
     };
 
     return (
@@ -35,7 +36,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
                             handleSubmit();
                         }
                     }}
-                    placeholder={isConnected ? "Type a message for this public room..." : "Connection lost"}
+                    placeholder={placeholder || (isConnected ? "Type a message…" : "Connection lost")}
                     className="flex-1 bg-transparent border-none focus:ring-0 text-sm text-admin-text placeholder:text-admin-text-dim resize-none py-1 custom-scrollbar min-h-10"
                     rows={1}
                 />

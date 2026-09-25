@@ -45,17 +45,15 @@ export const AdminConfirmWrapper = ({
     };
 
     const ModalContent = (
-        <div className={`${isFixed ? "fixed inset-0 z-9999" : "fixed inset-0 z-100"} flex items-center justify-center p-4`}>
-            {/* Backdrop */}
+        <div className="fixed inset-0 z-[9995] flex items-center justify-center p-4">
             <div
                 className={`absolute inset-0 admin-overlay-in ${isFixed
-                    ? "bg-black/80 backdrop-blur-xl" // Heavy focus for isFixed
-                    : "bg-admin-bg/90 backdrop-blur-md" // Original style
+                    ? "bg-black/80 backdrop-blur-xl"
+                    : "bg-admin-bg/90 backdrop-blur-md"
                     }`}
                 onClick={handleClose}
             />
 
-            {/* Modal Box */}
             <div className="relative w-full max-w-sm bg-admin-panel border border-admin-border p-6 rounded-2xl shadow-2xl admin-dialog-in">
                 <h3 className={`text-lg font-black uppercase italic tracking-tighter mb-2 ${variant === 'danger' ? 'text-admin-error' : 'text-admin-primary'}`}>
                     {title}
@@ -108,11 +106,7 @@ export const AdminConfirmWrapper = ({
                 {children}
             </div>
 
-            {isOpen && (
-                isFixed
-                    ? createPortal(ModalContent, document.body) // Portal for perfect centering
-                    : ModalContent // Standard inline render
-            )}
+            {isOpen ? createPortal(ModalContent, document.body) : null}
         </>
     );
 };
