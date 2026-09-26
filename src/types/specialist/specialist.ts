@@ -51,6 +51,7 @@ export interface Specialist {
   stripe_connect_account_id?: string;
   booking_availability?: {
     timezone?: string;
+    rest_minutes?: number;
     slot_minutes?: number;
     min_notice_hours?: number;
     weekly?: Array<{ day: number; enabled: boolean; start: string; end: string }>;

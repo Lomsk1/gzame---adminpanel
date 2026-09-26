@@ -25,7 +25,9 @@ export type BookingHealthRow = {
   timezone_canonical: string;
   timezone_valid: boolean;
   timezone_needs_fix: boolean;
-  slot_minutes: number;
+  rest_minutes: number;
+  /** @deprecated use rest_minutes */
+  slot_minutes?: number;
   min_notice_hours: number;
   enabled_days: string[];
   weekly: BookingHealthWeekly[];

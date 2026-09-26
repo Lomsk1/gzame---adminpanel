@@ -26,7 +26,7 @@ type Props = {
   specialistName: string;
   initialWeekly: BookingHealthWeekly[];
   initialTimezone: string;
-  initialSlotMinutes: number;
+  initialRestMinutes: number;
   initialMinNoticeHours: number;
   initialBlockedRanges: BlockedRange[];
   onClose: () => void;
@@ -88,7 +88,7 @@ export function SpecialistAvailabilityEditor({
   specialistName,
   initialWeekly,
   initialTimezone,
-  initialSlotMinutes,
+  initialRestMinutes,
   initialMinNoticeHours,
   initialBlockedRanges,
   onClose,
@@ -96,7 +96,9 @@ export function SpecialistAvailabilityEditor({
 }: Props) {
   const { t } = useAdminT();
   const [timezone, setTimezone] = useState(initialTimezone || "Asia/Tbilisi");
-  const [slotMinutes, setSlotMinutes] = useState(initialSlotMinutes || 30);
+  const [restMinutes, setRestMinutes] = useState(
+    Number.isFinite(initialRestMinutes) ? initialRestMinutes : 15,
+  );
   const [minNoticeHours, setMinNoticeHours] = useState(initialMinNoticeHours || 24);
   const [weekly, setWeekly] = useState(() => mergeWeekly(initialWeekly ?? []));
   const [blocked, setBlocked] = useState<BlockedRange[]>(
@@ -163,7 +165,7 @@ export function SpecialistAvailabilityEditor({
       await axiosAuth.patch(`/api/v1/specialists/${specialistId}`, {
         booking_availability: {
           timezone: timezone.trim() || "Asia/Tbilisi",
-          slot_minutes: Number(slotMinutes) || 30,
+          rest_minutes: Math.min(120, Math.max(0, Number(restMinutes) || 0)),
           min_notice_hours: Number(minNoticeHours) || 24,
           weekly: weekly.map((w) => ({
             day: w.day,
@@ -238,16 +240,19 @@ export function SpecialistAvailabilityEditor({
             </div>
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1">
-                <span className="text-xs text-admin-text-dim">{t("bookingHealth.slotMinutes")}</span>
+                <span className="text-xs text-admin-text-dim">{t("bookingHealth.restMinutes")}</span>
                 <input
                   type="number"
-                  min={15}
+                  min={0}
                   max={120}
-                  step={15}
-                  value={slotMinutes}
-                  onChange={(e) => setSlotMinutes(Number(e.target.value))}
+                  step={5}
+                  value={restMinutes}
+                  onChange={(e) => setRestMinutes(Number(e.target.value))}
                   className="w-full rounded-xl border border-admin-border bg-admin-card px-3 py-2 text-sm text-admin-text"
                 />
+                <span className="text-[10px] leading-snug text-admin-text-muted">
+                  {t("bookingHealth.restMinutesHint")}
+                </span>
               </label>
               <label className="block space-y-1">
                 <span className="text-xs text-admin-text-dim">{t("bookingHealth.minNotice")}</span>

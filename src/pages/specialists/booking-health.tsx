@@ -234,7 +234,7 @@ export default function BookingHealthPage() {
                         <div className="flex items-center gap-1.5">
                           <Clock className="h-3.5 w-3.5" />
                           {row.enabled_days.length
-                            ? `${row.enabled_days.join(", ")} · ${row.slot_minutes}m`
+                            ? `${row.enabled_days.join(", ")} · ${row.rest_minutes ?? row.slot_minutes ?? 15}m rest`
                             : "—"}
                         </div>
                         <div className="mt-0.5 text-[11px]">
@@ -328,7 +328,7 @@ export default function BookingHealthPage() {
           specialistName={editing.name}
           initialWeekly={editing.weekly}
           initialTimezone={editing.timezone_canonical}
-          initialSlotMinutes={editing.slot_minutes}
+          initialRestMinutes={editing.rest_minutes ?? editing.slot_minutes ?? 15}
           initialMinNoticeHours={editing.min_notice_hours}
           initialBlockedRanges={editing.blocked_ranges}
           onClose={() => setEditing(null)}
