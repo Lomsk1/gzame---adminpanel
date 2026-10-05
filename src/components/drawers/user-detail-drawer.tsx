@@ -8,6 +8,8 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useRevalidator } from "react-router";
+import { UserModerationPanel } from "../users/user-moderation-panel";
+import { UserSubscriptionPanel } from "../users/user-subscription-panel";
 import type { UserActivityLogsType } from "../../types/logss/log";
 import useUserStore from "../../store/user/user";
 import ButtonCloseDrawer from "../ui/button-close-drawer";
@@ -55,10 +57,10 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
 
     /* Store */
     const adminStore = useUserStore((state) => state.user);
+    const viewerIsAdmin = adminStore?.role === "admin";
 
     /* States */
     const [isProcessing, setIsProcessing] = useState<boolean>(false);
-    const [adminNote, setAdminNote] = useState(user.admin_notes || "");
     const [showDirectiveModal, setShowDirectiveModal] = useState<boolean>(false);
     const [directiveMessage, setDirectiveMessage] = useState("");
     const [actionUrlMessage, setActionUrlMessage] = useState("");
@@ -118,31 +120,6 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
             val: percentageScores[key as Exclude<Psychotype, 'PENDING'>] ?? 0,
             color: config.bg
         }));
-
-    const handleAction = async (apiEndpoint: string, body: unknown, successMsg: string) => {
-        setIsProcessing(true);
-
-        const toastId = toast.loading(t("users.toast.initializing"));
-
-        try {
-            await axiosAuth.patch(apiEndpoint, body);
-            revalidator.revalidate();
-
-            toast.success(successMsg, {
-                id: toastId,
-                description: t("users.toast.paramsUpdated", { nickname: user.nickname }),
-            });
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } catch (err: any) {
-            console.error("Operation Failed:", err);
-            toast.error(t("users.toast.commandRejected"), {
-                id: toastId,
-                description: err.response?.data?.message || t("users.toast.uplinkFailure"),
-            });
-        } finally {
-            setIsProcessing(false);
-        }
-    };
 
     const handleDeleteUser = async () => {
         setIsProcessing(true);
@@ -236,68 +213,6 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
             toast.error(t("users.toast.signalLost"), { id: toastId, description: msg });
         } finally {
             setIsProcessing(false);
-        }
-    };
-
-    /* Admin Log */
-
-    const saveNote = async () => {
-        const toastId = toast.loading(t("users.toast.syncingLog"));
-        try {
-            // await axiosAuth.patch(`/api/v1/admin/users/${user._id}/notes`, { note: adminNote });
-            toast.success(t("users.toast.logUpdated"), { id: toastId });
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        } catch (err) {
-            toast.error(t("users.toast.syncFailure"), { id: toastId });
-        }
-    };
-    const executeMacro = async (type: string) => {
-        const toastId = toast.loading(t("users.toast.initializing"));
-
-        try {
-            // Example: logic to determine endpoint based on type
-            // const endpoint = type === 'STABILIZE'
-            //     ? `/api/v1/admin/users/${user._id}/stabilize`
-            //     : `/api/v1/admin/users/${user._id}/elevate`;
-
-            // await axiosAuth.post(endpoint);
-            // revalidator.revalidate();
-
-            toast.success(t("users.toast.macroComplete", { type }), {
-                id: toastId,
-                description: t("users.toast.macroRecalibrated", { nickname: user.nickname }),
-            });
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        } catch (err) {
-            toast.error(t("users.toast.macroFailed", { type }), { id: toastId });
-        }
-    };
-
-    const handleWarn = async () => {
-        const toastId = toast.loading(t("users.toast.issuingWarning"));
-        try {
-            // 1. Update the database flag
-            // await axiosAuth.patch(`/api/v1/admin/users/${user._id}/status`, {
-            //     isFlagged: true,
-            //     warningLevel: 'MEDIUM'
-            // });
-
-            // 2. Trigger the "Neural Inconsistency" Alert
-            // await axiosAuth.post('/api/v1/notifications/send', {
-            //     recipientId: user._id,
-            //     content: "Neural Inconsistency Detected. Your account has been flagged for manual review by the Oversight.",
-            //     type: 'SYSTEM_DIRECTIVE',
-            //     priority: 'HIGH'
-            // });
-
-            // revalidator.revalidate();
-            toast.error(t("users.toast.entityWarned"), {
-                id: toastId,
-                description: t("users.toast.warnDesc"),
-            });
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        } catch (err) {
-            toast.error(t("users.toast.transmissionFailed"), { id: toastId });
         }
     };
 
@@ -517,26 +432,29 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
                             </div>
                         </section>
 
-                        {/* --- ACTIONS --- */}
-                        <div className="pt-6 space-y-3">
-                            {user?.role === "user" && (
-                                <AdminConfirmWrapper
-                                    title={t("users.dossier.promoteTitle")}
-                                    description={t("users.dossier.promoteDesc", { nickname: user.nickname })}
-                                    confirmText={t("users.dossier.promoteConfirm")}
-                                    onConfirm={() => handleAction(`/api/v1/auth/users/give-admin/${user._id}`, { role: "admin" }, t("users.toast.permissionsElevated"))}
-                                    isLoading={isProcessing}
-                                >
-                                    <ButtonComponent
-                                        variant="secondary"
-                                        className="w-full text-[10px] border-admin-accent/50 text-admin-accent hover:bg-admin-accent/10"
-                                    >
-                                        {t("users.dossier.promoteBtn")}
-                                    </ButtonComponent>
-                                </AdminConfirmWrapper>
-                            )}
+                        {viewerIsAdmin ? (
+                            <UserSubscriptionPanel
+                                key={`sub-${user._id}`}
+                                user={user}
+                                onChanged={() => revalidator.revalidate()}
+                            />
+                        ) : null}
 
-                            {user?.role === "user" && (
+                        {/* --- MODERATION --- */}
+                        <UserModerationPanel
+                            key={user._id}
+                            user={user}
+                            onChanged={() => revalidator.revalidate()}
+                        />
+
+                        <div className="space-y-3">
+                            {viewerIsAdmin ? (
+                                <ButtonComponent variant="oracle" size="sm" className="w-full text-[10px]" onClick={() => setShowDirectiveModal(true)}>
+                                    {t("users.dossier.broadcastDirective")}
+                                </ButtonComponent>
+                            ) : null}
+
+                            {viewerIsAdmin && user?.role === "user" && (
                                 <AdminConfirmWrapper
                                     title={t("users.dossier.deleteTitle")}
                                     description={t("users.dossier.deleteDesc", { nickname: user.nickname })}
@@ -551,40 +469,13 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
                                 >
                                     <ButtonComponent
                                         variant="secondary"
+                                        size="sm"
                                         className="w-full text-[10px] border-admin-error/50 text-admin-error hover:bg-admin-error/10"
                                     >
                                         {t("users.dossier.deleteBtn")}
                                     </ButtonComponent>
                                 </AdminConfirmWrapper>
                             )}
-
-                            <div className="grid grid-cols-2 gap-2">
-                                <ButtonComponent variant="secondary" size="sm" className="bg-admin-card border-admin-border text-[10px]">
-                                    {t("users.dossier.resetEnergy")}
-                                </ButtonComponent>
-                                <ButtonComponent variant="secondary" size="sm" className="bg-admin-card border-admin-border text-[10px]">
-                                    {t("users.dossier.blockEntity")}
-                                </ButtonComponent>
-                            </div>
-                            <ButtonComponent variant="oracle" size="sm" className="w-full text-[10px]" onClick={() => setShowDirectiveModal(true)}>
-                                {t("users.dossier.broadcastDirective")}
-                            </ButtonComponent>
-                        </div>
-
-                        {/* Admin Note */}
-                        <div className="pt-6 space-y-3">
-                            <section className="space-y-3 pt-4 border-t border-admin-border/30">
-                                <label className="text-[9px] font-black text-admin-primary uppercase tracking-widest block">{t("users.dossier.adminNotes")}</label>
-                                <textarea
-                                    value={adminNote}
-                                    onChange={(e) => setAdminNote(e.target.value)}
-                                    placeholder={t("users.dossier.notesPlaceholder")}
-                                    className="w-full h-20 bg-black/40 border border-admin-border/50 p-2 text-[10px] text-admin-text-dim font-mono focus:border-admin-accent outline-none"
-                                />
-                                <ButtonComponent variant="secondary" size="sm" className="w-full text-[9px]" onClick={saveNote}>
-                                    {t("users.dossier.saveNotes")}
-                                </ButtonComponent>
-                            </section>
                         </div>
 
                         {/* --- SESSION HISTORY (TREND ANALYSIS) --- */}
@@ -713,36 +604,6 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
                                 )}
                             </div>
                         </section>
-
-                        {/* --- UPDATED TACTICAL MACROS --- */}
-                        <div className="space-y-2 pt-4 border-t border-admin-border/30">
-                            <label className="text-[9px] font-black text-admin-error uppercase tracking-widest block">{t("users.dossier.tacticalSuite")}</label>
-                            <div className="grid grid-cols-3 gap-2">
-                                <button
-                                    onClick={() => executeMacro('STABILIZE')}
-                                    className="flex flex-col items-center p-2 border border-admin-success/30 bg-admin-success/5 hover:bg-admin-success/20 transition-all cursor-pointer"
-                                >
-                                    <span className="text-[9px] font-black text-admin-success">STABILIZE</span>
-                                    <span className="text-[6px] text-admin-text-dim uppercase">{t("users.dossier.stabilizeHint")}</span>
-                                </button>
-
-                                <button
-                                    onClick={() => executeMacro('ELEVATE')}
-                                    className="flex flex-col items-center p-2 border border-admin-primary/30 bg-admin-primary/5 hover:bg-admin-primary/20 transition-all cursor-pointer"
-                                >
-                                    <span className="text-[9px] font-black text-admin-primary">ELEVATE</span>
-                                    <span className="text-[6px] text-admin-text-dim uppercase">{t("users.dossier.elevateHint")}</span>
-                                </button>
-
-                                <button
-                                    onClick={handleWarn}
-                                    className="flex flex-col items-center p-2 border border-admin-error/30 bg-admin-error/5 hover:bg-admin-error/20 transition-all cursor-pointer"
-                                >
-                                    <span className="text-[9px] font-black text-admin-error">WARN</span>
-                                    <span className="text-[6px] text-admin-text-dim uppercase">{t("users.dossier.warnHint")}</span>
-                                </button>
-                            </div>
-                        </div>
             </div>
 
             {/* --- INTEGRATED MODAL (Logic added here!) --- */}
@@ -863,30 +724,3 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
             document.body,
     );
 };
-
-
-// 1. The STABILIZE Macro
-// This is your "Player Retention" button. You use this when you see a user is struggling, out of energy, or has a "messy" psychotype profile.
-
-// What it does (The Logic):
-
-// Refills Energy: Instantly sets energyPoints back to 100%.
-
-// Clears Cooldowns: Removes any "wait times" the user currently has.
-
-// Transmits Signal: Sends an automated notification: "System Anomaly Corrected. Your energy has been restored by the Oversight."
-
-// When to use it: When a high-value user is about to quit because they ran out of resources.
-
-// 2. The ELEVATE Macro
-// This is your "Reward & Level Up" button. You use this to "gamify" your administration.
-
-// What it does (The Logic):
-
-// Injects EXP: Adds a specific amount (e.g., 500 or 1000) of currentEXP.
-
-// Calculates Level: Forces the system to check if they leveled up.
-
-// Transmits Signal: Sends a high-priority notification: "Performance Excellence Recognized. Neural clearance level increased."
-
-// When to use it: When a user provides great feedback, wins a community event, or reaches a milestone that the automated system missed.

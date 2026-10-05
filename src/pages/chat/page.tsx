@@ -53,7 +53,8 @@ export default function AdminChatPage() {
   const [blockedUsers, setBlockedUsers] = useState<ChatBlockedUserItem[]>([]);
   const [blockedWords, setBlockedWords] = useState<ChatBlockedWordItem[]>([]);
   const [newBlockedWord, setNewBlockedWord] = useState("");
-  const isAdmin = user?.role === "admin";
+  const isAdmin = user?.role === "admin" || user?.role === "moderator";
+  const isFullAdmin = user?.role === "admin";
 
   const socketData = useChatSocket(mode === "rooms" ? activeRoom : null);
   const direct = useAdminDirectChat();
@@ -289,7 +290,7 @@ export default function AdminChatPage() {
                         onSelectRoom={(id) => {
                           setActiveRoom(id);
                         }}
-                        onCreateRoom={() => setIsDrawerOpen(true)}
+                        onCreateRoom={isFullAdmin ? () => setIsDrawerOpen(true) : undefined}
                         title={t("chat.roomDirectory")}
                         description={t("chat.roomDirectoryDesc")}
                         emptyMessage={t("chat.noPublicRooms")}
@@ -356,15 +357,15 @@ export default function AdminChatPage() {
                           participantCount={socketData.onlineUsers.length}
                           isConnected={socketData.isConnected}
                           onRefresh={socketData.reconnect}
-                          onDelete={handleTerminateRoom}
+                          onDelete={isFullAdmin ? handleTerminateRoom : undefined}
                         />
 
                         <MessageList
                           messages={socketData.messages}
                           currentUserId={user._id}
-                          canDeleteAnyMessage={user.role === "admin"}
+                          canDeleteAnyMessage={isAdmin}
                           onDeleteMessage={socketData.deleteMessage}
-                          onAvatarClick={user.role === "admin" ? handleAvatarClick : undefined}
+                          onAvatarClick={isAdmin ? handleAvatarClick : undefined}
                           onLoadOlder={socketData.loadOlderMessages}
                           hasMoreOlder={socketData.hasMoreOlder}
                           loadingOlder={socketData.loadingOlder}
@@ -405,11 +406,15 @@ export default function AdminChatPage() {
                       void direct.openConversation(direct.activeConversationId, direct.activeTitle);
                     }
                   }}
-                  onDelete={() => {
-                    if (confirm(t("chat.deleteDmConfirm"))) {
-                      void direct.deleteConversation();
-                    }
-                  }}
+                  onDelete={
+                    isFullAdmin
+                      ? () => {
+                          if (confirm(t("chat.deleteDmConfirm"))) {
+                            void direct.deleteConversation();
+                          }
+                        }
+                      : undefined
+                  }
                 />
 
                 {direct.loadingMessages ? (
@@ -453,7 +458,7 @@ export default function AdminChatPage() {
               <OnlineUsersPanel
                 users={socketData.onlineUsers}
                 title={t("chat.participants")}
-                onAvatarClick={user.role === "admin" ? (u, el) => handleAvatarClick(u, el) : undefined}
+                onAvatarClick={isAdmin ? (u, el) => handleAvatarClick(u, el) : undefined}
               />
             </GlassCard>
           ) : (

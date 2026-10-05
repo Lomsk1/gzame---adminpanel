@@ -43,6 +43,12 @@ export type AdminBooking = {
   user_id?: { nickname?: string; email?: string };
   dispute_reason?: string;
   dispute_evidence_urls?: string[];
+  dispute_resolved_at?: string;
+  dispute_resolution?: string;
+  dispute_frozen?: boolean;
+  dispute_refund_cents?: number;
+  payout_status?: "pending" | "sent" | "paid" | "failed";
+  payout_failure_reason?: string;
 };
 
 export type AmbassadorsNetworkPayload = {

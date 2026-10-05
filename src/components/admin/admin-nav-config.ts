@@ -24,8 +24,15 @@ import {
   Newspaper,
   Activity,
   CalendarClock,
+  ShieldCheck,
+  ShieldAlert,
+  Inbox,
+  LifeBuoy,
+  LineChart,
+  Timer,
 } from "lucide-react";
 import type { AdminMessages } from "../../i18n/translations";
+import { canOpenPath } from "../../features/auth/role-access";
 
 /** Exact pathname match (avoid parent routes lighting up child routes). */
 export const NAV_EXACT_MATCH = new Set([
@@ -53,7 +60,10 @@ export type NavGroupDef = {
 export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
   {
     labelKey: "nav.groups.overview",
-    links: [{ to: "/", labelKey: "nav.dashboard", icon: LayoutDashboard }],
+    links: [
+      { to: "/", labelKey: "nav.dashboard", icon: LayoutDashboard },
+      { to: "/analytics", labelKey: "nav.analytics", icon: LineChart },
+    ],
   },
   {
     labelKey: "nav.groups.specialists",
@@ -66,6 +76,7 @@ export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
     labelKey: "nav.groups.marketplace",
     links: [
       { to: "/payments", labelKey: "nav.payments", icon: CreditCard },
+      { to: "/ops-inbox", labelKey: "nav.opsInbox", icon: Inbox },
       { to: "/reports", labelKey: "nav.reports", icon: AlertTriangle },
     ],
   },
@@ -80,7 +91,11 @@ export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
   },
   {
     labelKey: "nav.groups.community",
-    links: [{ to: "/rooms", labelKey: "nav.chat", icon: MessageSquare }],
+    links: [
+      { to: "/moderation", labelKey: "nav.moderation", icon: ShieldAlert },
+      { to: "/support", labelKey: "nav.support", icon: LifeBuoy },
+      { to: "/rooms", labelKey: "nav.chat", icon: MessageSquare },
+    ],
   },
   {
     labelKey: "nav.groups.ai",
@@ -115,11 +130,19 @@ export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
     labelKey: "nav.groups.system",
     links: [
       { to: "/system-checks", labelKey: "nav.systemChecks", icon: Activity },
+      { to: "/jobs", labelKey: "nav.jobs", icon: Timer },
+      { to: "/audit-log", labelKey: "nav.auditLog", icon: ShieldCheck },
       { to: "/notification-broadcast", labelKey: "nav.broadcast", icon: Radio },
       { to: "/app-version", labelKey: "nav.appVersion", icon: Rocket },
     ],
   },
 ];
+
+export function navGroupsForRole(role: unknown): NavGroupDef[] {
+  return ADMIN_NAV_GROUPS.map((g) => ({ ...g, links: g.links.filter((l) => canOpenPath(role, l.to)) })).filter(
+    (g) => g.links.length > 0,
+  );
+}
 
 export const ADMIN_PANEL_CLASS =
   "rounded-xl border border-admin-border bg-admin-card shadow-[var(--shadow-admin)]";

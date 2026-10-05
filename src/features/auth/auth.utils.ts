@@ -4,24 +4,24 @@ import useUserStore from "../../store/user/user";
 import type { UserTypes } from "../../types/user/user";
 import {
   clearStoredToken,
-  consumeAuthBootstrap,
+  isAdminVerificationFresh,
   isRouterRedirect,
+  markAdminVerified,
   readStoredToken,
   writeStoredToken,
 } from "./auth.storage";
+import { isStaffRole } from "./role-access";
 
+/**
+ * Route guard. The cached profile in localStorage is never trusted on its own:
+ * the role is confirmed with the server and the result is kept only in memory.
+ */
 export const requireAdmin = async () => {
   const token = readStoredToken() || useUserStore.getState().token;
   if (!token) throw redirect("/login");
 
   const storeUser = useUserStore.getState().user;
-
-  // Fresh login: trust the session we just wrote; skip /auth/check race.
-  if (consumeAuthBootstrap() && storeUser?.role === "admin") {
-    return storeUser;
-  }
-
-  if (storeUser?.role === "admin") {
+  if (isAdminVerificationFresh() && isStaffRole(storeUser?.role)) {
     return storeUser;
   }
 
@@ -29,7 +29,7 @@ export const requireAdmin = async () => {
     const res = await axiosAuth.get("/api/v1/auth/check");
     const payload = res.data as UserTypes & { token?: string };
 
-    if (payload.status !== "success" || payload.data?.role !== "admin") {
+    if (payload.status !== "success" || !isStaffRole(payload.data?.role)) {
       clearStoredToken();
       useUserStore.setState({ user: null, token: null });
       throw redirect("/login");
@@ -37,6 +37,7 @@ export const requireAdmin = async () => {
 
     const nextToken = payload.token ?? token;
     writeStoredToken(nextToken);
+    markAdminVerified();
     useUserStore.setState({ user: payload.data, token: nextToken });
     return payload.data;
   } catch (err) {

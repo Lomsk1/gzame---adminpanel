@@ -31,5 +31,5 @@ export const appVersionPageLoader = async (_args: LoaderFunctionArgs) => {
     .then((r) => r.data)
     .catch(() => ({ data: null as AppVersionConfigPayload | null }));
 
-  return { config: res.data ?? EMPTY };
+  return { config: res.data ?? EMPTY, loadFailed: !res.data };
 };

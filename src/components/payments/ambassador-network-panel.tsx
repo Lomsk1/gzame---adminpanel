@@ -2,6 +2,7 @@ import { useState } from "react";
 import axiosAuth from "../../helper/axios";
 import type { AdminMessages } from "../../i18n/translations";
 import { GlassCard } from "../cards/card-glass";
+import { ConfirmDialog } from "../ui/confirm-dialog";
 
 type NetworkRollup = {
   specialists?: number;
@@ -61,6 +62,7 @@ export function AmbassadorNetworkPanel({ ambassadors, t, eur, onChanged }: Props
   const [clients, setClients] = useState<AttributedClient[]>([]);
   const [loadingClients, setLoadingClients] = useState(false);
   const [clearingId, setClearingId] = useState<string | null>(null);
+  const [pendingClear, setPendingClear] = useState<AttributedClient | null>(null);
 
   const selected = (ambassadors?.ambassadors ?? []).find((a) => String(a._id) === selectedId);
 
@@ -260,7 +262,7 @@ export function AmbassadorNetworkPanel({ ambassadors, t, eur, onChanged }: Props
                         type="button"
                         className="text-xs text-red-400 font-semibold disabled:opacity-50"
                         disabled={clearingId === c._id}
-                        onClick={() => void clearAttribution(c._id)}
+                        onClick={() => setPendingClear(c)}
                       >
                         {t("payments.ambassadors.clearAttr")}
                       </button>
@@ -272,6 +274,25 @@ export function AmbassadorNetworkPanel({ ambassadors, t, eur, onChanged }: Props
           )}
         </GlassCard>
       ) : null}
+
+      <ConfirmDialog
+        open={pendingClear !== null}
+        title={t("payments.ambassadors.clearTitle")}
+        message={t("payments.ambassadors.clearDesc", {
+          client: pendingClear?.user.nickname ?? pendingClear?.user.email ?? "—",
+          specialist: pendingClear?.specialist.name ?? "—",
+        })}
+        confirmLabel={t("payments.ambassadors.clearAttr")}
+        variant="danger"
+        loading={clearingId !== null}
+        onCancel={() => setPendingClear(null)}
+        onConfirm={() => {
+          if (!pendingClear) return;
+          void clearAttribution(pendingClear._id)
+            .catch(() => undefined)
+            .finally(() => setPendingClear(null));
+        }}
+      />
     </div>
   );
 }

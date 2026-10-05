@@ -1,5 +1,7 @@
 import { useEffect } from "react";
-import { Outlet, useNavigation } from "react-router";
+import { Navigate, Outlet, useLocation, useNavigation } from "react-router";
+import useUserStore from "../../store/user/user";
+import { canOpenPath, MODERATOR_HOME } from "../../features/auth/role-access";
 import LoaderMain from "../loader/main-loader";
 import MainSidebar from "../navigation/sidebar/sidebar";
 import NavBarMain from "../navigation/navbar/nav";
@@ -16,9 +18,12 @@ function AdminLocaleDocumentSync() {
 
 export default function RootLayout() {
   const navigation = useNavigation();
+  const location = useLocation();
+  const role = useUserStore((s) => s.user?.role);
   const isRefreshing = navigation.state === "loading" && !navigation.location;
 
   if (isRefreshing) return <LoaderMain />;
+  if (role && !canOpenPath(role, location.pathname)) return <Navigate to={MODERATOR_HOME} replace />;
 
   return (
     <div className="flex min-h-screen bg-admin-bg text-admin-text selection:bg-admin-primary/30 font-sans">

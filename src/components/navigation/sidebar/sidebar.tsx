@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from "react-router";
 import { PanelLeftClose, X } from "lucide-react";
-import { ADMIN_NAV_GROUPS, NAV_EXACT_MATCH } from "../../admin/admin-nav-config";
+import { NAV_EXACT_MATCH, navGroupsForRole } from "../../admin/admin-nav-config";
+import useUserStore from "../../../store/user/user";
 import { AdminLanguageSwitcher } from "../../admin/admin-language-switcher";
 import { useAdminT } from "../../../store/locale/locale";
 import { useSidebarStore } from "../../../store/ui/sidebar";
@@ -12,6 +13,8 @@ export default function MainSidebar() {
   const mobileOpen = useSidebarStore((s) => s.mobileOpen);
   const toggleCollapsed = useSidebarStore((s) => s.toggleCollapsed);
   const setMobileOpen = useSidebarStore((s) => s.setMobileOpen);
+  const role = useUserStore((s) => s.user?.role);
+  const navGroups = navGroupsForRole(role);
 
   const closeMobile = () => setMobileOpen(false);
 
@@ -84,7 +87,7 @@ export default function MainSidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-5 custom-scrollbar">
-        {ADMIN_NAV_GROUPS.map((group) => (
+        {navGroups.map((group) => (
           <div key={group.labelKey} className="space-y-0.5">
             {!collapsed ? (
               <h3 className="px-3 mb-1.5 text-[11px] font-medium text-admin-text-muted tracking-wide uppercase">
@@ -160,6 +163,8 @@ export default function MainSidebar() {
 function MobileSidebarForceExpanded({ onClose }: { onClose: () => void }) {
   const { t } = useAdminT();
   const location = useLocation();
+  const role = useUserStore((s) => s.user?.role);
+  const navGroups = navGroupsForRole(role);
 
   return (
     <aside className="h-full w-60 bg-admin-panel border-r border-admin-border flex flex-col">
@@ -188,7 +193,7 @@ function MobileSidebarForceExpanded({ onClose }: { onClose: () => void }) {
       </div>
 
       <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-5 custom-scrollbar">
-        {ADMIN_NAV_GROUPS.map((group) => (
+        {navGroups.map((group) => (
           <div key={group.labelKey} className="space-y-0.5">
             <h3 className="px-3 mb-1.5 text-[11px] font-medium text-admin-text-muted tracking-wide uppercase">
               {t(group.labelKey)}

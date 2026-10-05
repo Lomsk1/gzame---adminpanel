@@ -7,13 +7,15 @@ import { DisputeResolvePanel } from "../../components/payments/dispute-resolve-p
 import { BookingLedgerPanel } from "../../components/payments/booking-ledger-panel";
 import { AmbassadorNetworkPanel } from "../../components/payments/ambassador-network-panel";
 import { SpecialistPayoutsPanel } from "../../components/payments/specialist-payouts-panel";
+import { BookingActionsPanel } from "../../components/payments/booking-actions-panel";
+import { CourseOrdersPanel } from "../../components/payments/course-orders-panel";
 import type { paymentsPageLoader } from "../../features/payments/payments.loaders";
 import { formatPrice } from "../../components/specialists/constants";
 import { format } from "date-fns";
 import { AdminPageHeader, AdminPageShell, AdminInput, AdminCheckbox } from "../../components/admin";
 import { useAdminT } from "../../store/locale/locale";
 
-const PAYMENT_TABS = ["overview", "bookings", "payouts", "subscriptions", "ambassadors", "accruals", "compliance"] as const;
+const PAYMENT_TABS = ["overview", "bookings", "courses", "payouts", "subscriptions", "ambassadors", "accruals", "compliance"] as const;
 
 function eur(cents: number) {
   return formatPrice(cents, "EUR");
@@ -54,6 +56,12 @@ export default function PaymentsPage() {
     const p = new URLSearchParams(searchParams);
     p.set("tab", next);
     p.delete("page");
+    setSearchParams(p);
+  };
+
+  const setPage = (next: number) => {
+    const p = new URLSearchParams(searchParams);
+    p.set("page", String(next));
     setSearchParams(p);
   };
 
@@ -177,7 +185,7 @@ export default function PaymentsPage() {
       {!isLoading && activeTab === "bookings" ? (
         <GlassCard className="p-4 overflow-x-auto">
           <div className="flex flex-wrap gap-2 mb-4">
-            {["", "disputed", "paid", "released", "refunded"].map((s) => (
+            {["", "pending_payment", "paid", "completed", "disputed", "released", "refunded", "cancelled"].map((s) => (
               <button
                 key={s || "all"}
                 type="button"
@@ -239,12 +247,26 @@ export default function PaymentsPage() {
                   <td className="py-2 pr-3">{eur(b.total_charge_cents ?? b.service_snapshot?.price_cents ?? 0)}</td>
                   <td className="py-2 min-w-[200px]">
                     <BookingLedgerPanel bookingId={b._id} />
+                    <BookingActionsPanel
+                      bookingId={b._id}
+                      status={b.status}
+                      totalCents={b.total_charge_cents ?? b.service_snapshot?.price_cents ?? 0}
+                      orderCents={b.service_snapshot?.price_cents ?? 0}
+                      refundedCents={b.dispute_refund_cents}
+                      currency={b.service_snapshot?.currency}
+                      frozen={b.dispute_frozen}
+                      payoutStatus={b.payout_status}
+                      payoutFailureReason={b.payout_failure_reason}
+                      onChanged={() => revalidator.revalidate()}
+                    />
                     {b.status === "disputed" ? (
                       <DisputeResolvePanel
                         bookingId={b._id}
                         disputeReason={b.dispute_reason}
                         evidenceUrls={b.dispute_evidence_urls}
                         totalCents={b.total_charge_cents ?? b.service_snapshot?.price_cents}
+                        status={b.status}
+                        disputeResolved={Boolean(b.dispute_resolved_at || b.dispute_resolution)}
                         onResolved={() => revalidator.revalidate()}
                       />
                     ) : null}
@@ -253,8 +275,36 @@ export default function PaymentsPage() {
               ))}
             </tbody>
           </table>
+          {(bookings?.total ?? 0) > (bookings?.limit ?? 50) ? (
+            <div className="mt-4 flex items-center justify-between text-xs text-admin-text-dim">
+              <button
+                type="button"
+                disabled={(bookings?.page ?? 1) <= 1}
+                onClick={() => setPage((bookings?.page ?? 1) - 1)}
+                className="rounded-lg border border-admin-border px-3 py-1.5 hover:text-admin-text disabled:opacity-40"
+              >
+                {t("common.previous")}
+              </button>
+              <span>
+                {t("common.page", {
+                  current: bookings?.page ?? 1,
+                  total: Math.max(1, Math.ceil((bookings?.total ?? 0) / (bookings?.limit ?? 50))),
+                })}
+              </span>
+              <button
+                type="button"
+                disabled={(bookings?.page ?? 1) >= Math.ceil((bookings?.total ?? 0) / (bookings?.limit ?? 50))}
+                onClick={() => setPage((bookings?.page ?? 1) + 1)}
+                className="rounded-lg border border-admin-border px-3 py-1.5 hover:text-admin-text disabled:opacity-40"
+              >
+                {t("common.next")}
+              </button>
+            </div>
+          ) : null}
         </GlassCard>
       ) : null}
+
+      {!isLoading && activeTab === "courses" ? <CourseOrdersPanel /> : null}
 
       {!isLoading && activeTab === "payouts" ? (
         <SpecialistPayoutsPanel onChanged={() => revalidator.revalidate()} />

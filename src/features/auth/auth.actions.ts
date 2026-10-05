@@ -4,9 +4,10 @@ import useUserStore from "../../store/user/user";
 import axios from "axios";
 import type { UserDataType } from "../../types/user/user";
 import {
-  markAuthBootstrap,
+  markAdminVerified,
   writeStoredToken,
 } from "./auth.storage";
+import { isStaffRole, MODERATOR_HOME } from "./role-access";
 
 function parseSignInResponse(data: unknown): { token: string; user: UserDataType } | null {
   if (!data || typeof data !== "object") return null;
@@ -35,15 +36,15 @@ export const loginAction = async ({ request }: { request: Request }) => {
 
     const { token, user } = parsed;
 
-    if (user.role !== "admin") {
-      return { error: "Access denied. Admin privileges required." };
+    if (!isStaffRole(user.role)) {
+      return { error: "Access denied. Admin or moderator privileges required." };
     }
 
     writeStoredToken(token);
-    markAuthBootstrap();
+    markAdminVerified();
     useUserStore.setState({ user, token });
 
-    return redirect("/");
+    return redirect(user.role === "moderator" ? MODERATOR_HOME : "/");
   } catch (err) {
     if (axios.isAxiosError(err)) {
       return {

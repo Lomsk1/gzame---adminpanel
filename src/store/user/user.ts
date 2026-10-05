@@ -42,7 +42,12 @@ const useUserStore = create<UserState>()(
     {
       name: "admin-user-storage",
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ user: state.user, token: state.token }),
+      partialize: (state) => ({ user: state.user }),
+      // Older builds persisted the token here; the cookie is now the only token store.
+      merge: (persisted, current) => ({
+        ...current,
+        user: (persisted as Partial<UserState> | undefined)?.user ?? null,
+      }),
     },
   ),
 );

@@ -1,4 +1,6 @@
-import { useState, Suspense, useEffect } from "react";
+import { useState, Suspense, useEffect, type ReactNode } from "react";
+import { Download } from "lucide-react";
+import { toast } from "sonner";
 import { useLoaderData, Await, Form, useSubmit, useNavigation, useLocation, useNavigate } from "react-router";
 import { UserDetailDrawer } from "../../components/drawers/user-detail-drawer";
 import { MetricCard, PsychotypeBadge } from "../../components/ui/psychotypeBadge";
@@ -24,6 +26,25 @@ import {
 } from "../../components/admin";
 import { useAdminT } from "../../store/locale/locale";
 import { displaySignupIp } from "../../helper/signup-ip";
+import { adminErrorMessage, downloadBlob } from "../../helper/admin-error";
+import { useStaffRole } from "../../features/auth/role-access";
+import { userDirectoryParams, type UserDirectoryFilters } from "../../features/stats/user.loaders";
+
+const PSYCHOTYPES = ["STALKER", "WARRIOR", "SHAMAN", "ARCHITECT", "SPARK", "ANOMALY", "PENDING"];
+
+function FilterSelect({ name, value, label, children }: { name: string; value: string; label: string; children: ReactNode }) {
+    return (
+        <select
+            name={name}
+            defaultValue={value}
+            aria-label={label}
+            title={label}
+            className="rounded-lg border border-admin-border bg-admin-elevated px-2.5 py-2 text-[11px] text-admin-text outline-none transition-colors focus:border-admin-primary"
+        >
+            {children}
+        </select>
+    );
+}
 
 function formatCreatedAt(value: string | Date | undefined): string {
     if (!value) return "—";
@@ -46,12 +67,15 @@ function formatCreatedAt(value: string | Date | undefined): string {
 
 export default function UsersPage() {
     const { t } = useAdminT();
-    const { userStatsData, usersData, initialEmail, initialSignupIp } = useLoaderData() as {
+    const { userStatsData, usersData, initialEmail, initialSignupIp, filters } = useLoaderData() as {
         userStatsData: Promise<StatsUserTypes['data']>,
         usersData: Promise<UsersDataType>,
         initialEmail: string,
         initialSignupIp: string,
+        filters: UserDirectoryFilters,
     };
+    const [exporting, setExporting] = useState(false);
+    const staffRole = useStaffRole();
     const location = useLocation();
     const navigate = useNavigate();
     const [selectedUser, setSelectedUser] = useState<UsersDataType['data'][0] | null>(null);
@@ -78,22 +102,39 @@ export default function UsersPage() {
         submit(target, { replace: !isFirstSearch });
     }, 500);
 
-    const isSearching = navigation.location && (
-        new URLSearchParams(navigation.location.search).has("email") ||
-        new URLSearchParams(navigation.location.search).has("signup_ip")
-    );
+    const isSearching = navigation.state === "loading" && navigation.location?.pathname === location.pathname;
 
-    const filterByIp = (ip: string) => {
-        const params = new URLSearchParams();
-        if (initialEmail) params.set("email", initialEmail);
-        params.set("signup_ip", ip);
+    const withParams = (mutate: (params: URLSearchParams) => void) => {
+        const params = new URLSearchParams(location.search);
+        mutate(params);
         navigate({ pathname: location.pathname, search: params.toString() });
     };
 
-    const clearIpFilter = () => {
-        const params = new URLSearchParams();
-        if (initialEmail) params.set("email", initialEmail);
-        navigate({ pathname: location.pathname, search: params.toString() });
+    const filterByIp = (ip: string) => withParams((p) => {
+        p.set("signup_ip", ip);
+        p.delete("page");
+    });
+
+    const clearIpFilter = () => withParams((p) => {
+        p.delete("signup_ip");
+        p.delete("page");
+    });
+
+    const goToPage = (next: number) => withParams((p) => p.set("page", String(next)));
+
+    const exportCsv = async () => {
+        setExporting(true);
+        try {
+            const res = await axiosAuth.get<Blob>("/api/v1/auth/users/export.csv", {
+                params: userDirectoryParams(filters),
+                responseType: "blob",
+            });
+            downloadBlob(res.data, `gzame-users-${new Date().toISOString().slice(0, 10)}.csv`);
+        } catch (err) {
+            toast.error(adminErrorMessage(err, t("pages.users.exportFailed")));
+        } finally {
+            setExporting(false);
+        }
     };
 
     return (
@@ -137,30 +178,77 @@ export default function UsersPage() {
                             className="rounded-none border-x-0 border-t-0"
                             left={<h2 className="text-sm font-semibold text-admin-text">{t("pages.users.directory")}</h2>}
                             right={
-                            <Form
-                                method="get"
-                                onChange={(e) => debouncedSubmit(e.currentTarget)}
-                            >
-                                {initialSignupIp ? (
-                                    <input type="hidden" name="signup_ip" value={initialSignupIp} />
-                                ) : null}
-                                <div className="relative">
-                                    <input
-                                        type="search"
-                                        name="email"
-                                        defaultValue={initialEmail}
-                                        className="w-64 rounded-lg border border-admin-border bg-admin-elevated px-3 py-2 text-[11px] text-admin-text outline-none transition-colors placeholder:text-admin-text-muted focus:border-admin-primary focus:ring-2 focus:ring-admin-primary/20"
-                                        placeholder={t("pages.users.searchPlaceholder")}
-                                    />
-                                    {isSearching && (
-                                        <div className="absolute right-2 top-2.5">
-                                            <div className="h-4 w-4 animate-spin rounded-full border-2 border-admin-primary border-t-transparent" />
-                                        </div>
-                                    )}
-                                </div>
-                            </Form>
+                                staffRole === "admin" ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => void exportCsv()}
+                                        disabled={exporting}
+                                        className="inline-flex items-center gap-1.5 rounded-lg border border-admin-border bg-admin-elevated px-3 py-2 text-[11px] font-semibold text-admin-text transition-colors hover:border-admin-primary hover:text-admin-primary disabled:opacity-50"
+                                    >
+                                        <Download className="h-3.5 w-3.5" />
+                                        {exporting ? t("common.processing") : t("pages.users.exportCsv")}
+                                    </button>
+                                ) : null
                             }
                         >{null}</AdminToolbar>
+
+                        <Form
+                            method="get"
+                            onChange={(e) => debouncedSubmit(e.currentTarget)}
+                            className="flex flex-wrap items-center gap-2 border-b border-admin-border/60 px-4 py-3"
+                        >
+                            {initialSignupIp ? (
+                                <input type="hidden" name="signup_ip" value={initialSignupIp} />
+                            ) : null}
+                            <div className="relative">
+                                <input
+                                    type="search"
+                                    name="email"
+                                    defaultValue={initialEmail}
+                                    className="w-64 rounded-lg border border-admin-border bg-admin-elevated px-3 py-2 text-[11px] text-admin-text outline-none transition-colors placeholder:text-admin-text-muted focus:border-admin-primary focus:ring-2 focus:ring-admin-primary/20"
+                                    placeholder={t("pages.users.searchPlaceholder")}
+                                />
+                                {isSearching && (
+                                    <div className="absolute right-2 top-2.5">
+                                        <div className="h-4 w-4 animate-spin rounded-full border-2 border-admin-primary border-t-transparent" />
+                                    </div>
+                                )}
+                            </div>
+                            <FilterSelect name="status" value={filters.status} label={t("pages.users.filter.status")}>
+                                <option value="">{t("pages.users.filter.anyStatus")}</option>
+                                <option value="active">{t("common.status.active")}</option>
+                                <option value="blocked">{t("common.status.blocked")}</option>
+                                <option value="inactive">{t("common.status.inactive")}</option>
+                            </FilterSelect>
+                            <FilterSelect name="role" value={filters.role} label={t("pages.users.filter.role")}>
+                                <option value="user">{t("pages.users.filter.roleUser")}</option>
+                                <option value="specialist">{t("pages.users.filter.roleSpecialist")}</option>
+                                <option value="moderator">{t("pages.users.filter.roleModerator")}</option>
+                                <option value="admin">{t("pages.users.filter.roleAdmin")}</option>
+                                <option value="all">{t("pages.users.filter.roleAll")}</option>
+                            </FilterSelect>
+                            <FilterSelect name="psychotype" value={filters.psychotype} label={t("pages.users.filter.psychotype")}>
+                                <option value="">{t("pages.users.filter.anyPsychotype")}</option>
+                                {PSYCHOTYPES.map((p) => (
+                                    <option key={p} value={p}>{p}</option>
+                                ))}
+                            </FilterSelect>
+                            <FilterSelect name="subscription" value={filters.subscription} label={t("pages.users.filter.subscription")}>
+                                <option value="">{t("pages.users.filter.anyPlan")}</option>
+                                <option value="subscribed">{t("pages.users.filter.subscribed")}</option>
+                                <option value="free">{t("pages.users.filter.free")}</option>
+                                <option value="admin">{t("users.sub.provider.admin")}</option>
+                                <option value="stripe">{t("users.sub.provider.stripe")}</option>
+                                <option value="apple">{t("users.sub.provider.apple")}</option>
+                                <option value="revenuecat">{t("users.sub.provider.revenuecat")}</option>
+                            </FilterSelect>
+                            <FilterSelect name="sort" value={filters.sort} label={t("pages.users.filter.sort")}>
+                                <option value="newest">{t("pages.users.sort.newest")}</option>
+                                <option value="oldest">{t("pages.users.sort.oldest")}</option>
+                                <option value="level">{t("pages.users.sort.level")}</option>
+                                <option value="streak">{t("pages.users.sort.streak")}</option>
+                            </FilterSelect>
+                        </Form>
 
                         {initialSignupIp ? (
                             <div className="flex items-center justify-between gap-3 border-b border-admin-warning/20 bg-admin-warning/5 px-4 py-2">
@@ -178,10 +266,14 @@ export default function UsersPage() {
                         ) : null}
 
                         <Suspense fallback={<TableLoadingSkeleton />}>
-                            <Await resolve={usersData} key={`${initialEmail}|${initialSignupIp}`}>
+                            <Await resolve={usersData} key={location.search}>
                                 {(resolvedUsers) => {
                                     const rows = Array.isArray(resolvedUsers?.data) ? resolvedUsers.data : [];
+                                    const total = resolvedUsers?.total ?? rows.length;
+                                    const pages = resolvedUsers?.pages ?? 1;
+                                    const page = resolvedUsers?.page ?? filters.page;
                                     return (
+                                    <>
                                     <AdminTable className="max-h-175 rounded-none border-x-0 border-b-0">
                                             <AdminTableHead>
                                                 <tr>
@@ -261,6 +353,29 @@ export default function UsersPage() {
                                                 ))}
                                             </AdminTableBody>
                                     </AdminTable>
+                                    <div className="flex items-center justify-between gap-3 border-t border-admin-border/60 px-4 py-3 text-[11px] text-admin-text-dim">
+                                        <span className="font-mono">{t("pages.users.total", { count: total })}</span>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={page <= 1}
+                                                onClick={() => goToPage(page - 1)}
+                                                className="rounded-lg border border-admin-border px-3 py-1.5 font-semibold text-admin-text transition-colors hover:border-admin-primary disabled:opacity-40"
+                                            >
+                                                {t("common.previous")}
+                                            </button>
+                                            <span className="font-mono">{t("common.page", { current: page, total: Math.max(1, pages) })}</span>
+                                            <button
+                                                type="button"
+                                                disabled={page >= pages}
+                                                onClick={() => goToPage(page + 1)}
+                                                className="rounded-lg border border-admin-border px-3 py-1.5 font-semibold text-admin-text transition-colors hover:border-admin-primary disabled:opacity-40"
+                                            >
+                                                {t("common.next")}
+                                            </button>
+                                        </div>
+                                    </div>
+                                    </>
                                     );
                                 }}
                             </Await>

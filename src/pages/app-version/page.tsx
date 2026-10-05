@@ -6,6 +6,7 @@ import { useLoaderData, useRevalidator } from "react-router";
 import { toast } from "sonner";
 import { GlassCard } from "../../components/cards/card-glass";
 import { ButtonComponent } from "../../components/form/button";
+import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { AdminPageHeader, AdminPageShell } from "../../components/admin";
 import axiosAuth from "../../helper/axios";
 import type { AppVersionConfigPayload } from "../../features/app-version/app-version.loaders";
@@ -13,7 +14,10 @@ import { useAdminT } from "../../store/locale/locale";
 
 export default function AppVersionPage() {
   const { t } = useAdminT();
-  const { config } = useLoaderData() as { config: AppVersionConfigPayload };
+  const { config, loadFailed } = useLoaderData() as {
+    config: AppVersionConfigPayload;
+    loadFailed?: boolean;
+  };
   const revalidator = useRevalidator();
 
   const [enabled, setEnabled] = useState(config.enabled);
@@ -25,6 +29,7 @@ export default function AppVersionPage() {
   const [title, setTitle] = useState(config.title);
   const [message, setMessage] = useState(config.message);
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
     setEnabled(config.enabled);
@@ -37,17 +42,32 @@ export default function AppVersionPage() {
     setMessage(config.message);
   }, [config]);
 
-  const handleSave = async () => {
+  const validate = (): { version: string; build: number } | null => {
     const trimmedVersion = minVersion.trim();
     if (!/^\d{1,4}(\.\d{1,4}){0,3}$/.test(trimmedVersion)) {
       toast.error(t("appVersion.invalidVersion"));
-      return;
+      return null;
     }
     const buildNum = Number.parseInt(minBuildNumber, 10);
     if (!Number.isFinite(buildNum) || buildNum < 0) {
       toast.error(t("appVersion.invalidBuild"));
+      return null;
+    }
+    return { version: trimmedVersion, build: buildNum };
+  };
+
+  const requestSave = () => {
+    if (loadFailed) {
+      toast.error(t("appVersion.loadFailedBlocked"));
       return;
     }
+    if (validate()) setConfirmOpen(true);
+  };
+
+  const handleSave = async () => {
+    const valid = validate();
+    if (!valid) return;
+    const { version: trimmedVersion, build: buildNum } = valid;
 
     setSaving(true);
     const toastId = toast.loading(t("appVersion.saving"));
@@ -72,6 +92,7 @@ export default function AppVersionPage() {
       toast.error(t("appVersion.saveFailed"), { id: toastId, description });
     } finally {
       setSaving(false);
+      setConfirmOpen(false);
     }
   };
 
@@ -96,6 +117,12 @@ export default function AppVersionPage() {
           </div>
         }
       />
+
+      {loadFailed ? (
+        <div className="rounded-xl border border-admin-error/40 bg-admin-error/10 px-4 py-3 text-sm text-admin-error">
+          {t("appVersion.loadFailedBlocked")}
+        </div>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-12 lg:items-start admin-fade-up" style={{ animationDelay: "80ms" }}>
         <GlassCard className="border-admin-border/50 lg:col-span-7 space-y-6">
@@ -245,7 +272,7 @@ export default function AppVersionPage() {
                 : t("appVersion.neverSaved")}
             </p>
             <div className="w-full sm:w-auto sm:min-w-[180px]">
-              <ButtonComponent type="button" onClick={handleSave} disabled={saving} isLoading={saving}>
+              <ButtonComponent type="button" onClick={requestSave} disabled={saving || loadFailed} isLoading={saving}>
                 <Save className="h-4 w-4" aria-hidden />
                 {t("appVersion.save")}
               </ButtonComponent>
@@ -288,6 +315,23 @@ export default function AppVersionPage() {
           </div>
         </GlassCard>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title={t("appVersion.confirmTitle")}
+        message={
+          enabled
+            ? forceUpdate
+              ? t("appVersion.confirmForce", { version: minVersion.trim() })
+              : t("appVersion.confirmSoft", { version: minVersion.trim() })
+            : t("appVersion.confirmOff")
+        }
+        confirmLabel={t("appVersion.save")}
+        variant={enabled && forceUpdate ? "danger" : "primary"}
+        loading={saving}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => void handleSave()}
+      />
     </AdminPageShell>
   );
 }

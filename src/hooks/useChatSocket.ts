@@ -366,7 +366,7 @@ export const useChatSocket = (roomId: string | null) => {
       if (
         !socket?.connected ||
         !roomIdRef.current ||
-        !userRole?.includes("admin")
+        !(userRole === "admin" || userRole === "moderator")
       ) {
         console.warn("No permission to delete message");
         return;

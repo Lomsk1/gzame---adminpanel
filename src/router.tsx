@@ -4,6 +4,7 @@ import HomePage from "./pages/home/home";
 import RootLayout from "./components/layout/root";
 import { loginAction } from "./features/auth/auth.actions";
 import { requireAdmin } from "./features/auth/auth.utils";
+import { adminOnlyLoader } from "./features/auth/role-access";
 import UsersPage from "./pages/users/users";
 import SignupIpIntelPage from "./pages/users/ip-intel";
 import { dashboardLoader } from "./features/stats/dashboard.loaders";
@@ -43,6 +44,12 @@ import NotificationBroadcastPage from "./pages/notification-broadcast/page";
 import AppVersionPage from "./pages/app-version/page";
 import { appVersionPageLoader } from "./features/app-version/app-version.loaders";
 import SystemChecksPage from "./pages/system-checks/page";
+import JobsPage from "./pages/jobs/page";
+import AnalyticsPage from "./pages/analytics/page";
+import AuditLogPage from "./pages/audit-log/page";
+import OpsInboxPage from "./pages/ops-inbox/page";
+import ModerationPage from "./pages/moderation/page";
+import SupportInboxPage from "./pages/support/page";
 import WikiPage from "./pages/wiki/page";
 import { wikiPageLoader } from "./features/wiki/wiki.loaders";
 import { wikiPageAction } from "./features/wiki/wiki.actions";
@@ -77,7 +84,7 @@ export const router = createBrowserRouter([
       {
         index: true,
         element: <HomePage />,
-        loader: dashboardLoader
+        loader: adminOnlyLoader(dashboardLoader)
       },
       {
         path: 'users',
@@ -95,23 +102,23 @@ export const router = createBrowserRouter([
           {
             path: "overview",
             element: <AiOverviewPage />,
-            loader: aiOverviewLoader,
+            loader: adminOnlyLoader(aiOverviewLoader),
           },
           {
             index: true,
             element: <AIGeminiPage />,
             action: geminiAction,
-            loader: AIInstructionLoader,
+            loader: adminOnlyLoader(AIInstructionLoader),
           },
           {
             path: "devi-prompt",
             element: <DeviPromptPage />,
-            loader: deviPromptPageLoader,
+            loader: adminOnlyLoader(deviPromptPageLoader),
           },
           {
             path: "memory",
             element: <AiMemoryPage />,
-            loader: aiMemoryLoader,
+            loader: adminOnlyLoader(aiMemoryLoader),
           },
           {
             path: "logs",
@@ -122,30 +129,30 @@ export const router = createBrowserRouter([
       {
         path: 'levels',
         element: <LevelConfigPage />,
-        loader: levelConfigLoader,
+        loader: adminOnlyLoader(levelConfigLoader),
         action: levelConfigActions
       },
       {
         path: 'questions',
         element: <QuestionPage />,
-        loader: questionsLoader,
+        loader: adminOnlyLoader(questionsLoader),
         action: questionsAction
       },
       {
         path: "answers",
         element: <AnswersPage />,
-        loader: answersLoader
+        loader: adminOnlyLoader(answersLoader)
       },
       {
         path: "quests",
         element: <QuestsPage />,
-        loader: questsLoader,
+        loader: adminOnlyLoader(questsLoader),
         action: questTemplateAction
       },
       {
         path: "daily-quests",
         element: <ActiveQuestsPage />,
-        loader: questsDailyLoader
+        loader: adminOnlyLoader(questsDailyLoader)
       },
       {
         path: "rooms",
@@ -156,28 +163,40 @@ export const router = createBrowserRouter([
       {
         path: "specialists",
         element: <SpecialistsPage />,
-        loader: specialistsPageLoader,
+        loader: adminOnlyLoader(specialistsPageLoader),
         action: specialistsPageAction
       },
       {
         path: "specialists/booking",
         element: <BookingHealthPage />,
-        loader: bookingHealthPageLoader,
+        loader: adminOnlyLoader(bookingHealthPageLoader),
       },
       {
         path: "payments",
         element: <PaymentsPage />,
-        loader: paymentsPageLoader,
+        loader: adminOnlyLoader(paymentsPageLoader),
       },
       {
         path: "reports",
         element: <ReportsPage />,
-        loader: reportsPageLoader,
+        loader: adminOnlyLoader(reportsPageLoader),
+      },
+      {
+        path: "ops-inbox",
+        element: <OpsInboxPage />,
+      },
+      {
+        path: "moderation",
+        element: <ModerationPage />,
+      },
+      {
+        path: "support",
+        element: <SupportInboxPage />,
       },
       {
         path: "early-access",
         element: <EarlyAccessPage />,
-        loader: earlyAccessPageLoader,
+        loader: adminOnlyLoader(earlyAccessPageLoader),
       },
       {
         path: "notification-broadcast",
@@ -188,20 +207,32 @@ export const router = createBrowserRouter([
         element: <SystemChecksPage />,
       },
       {
+        path: "jobs",
+        element: <JobsPage />,
+      },
+      {
+        path: "analytics",
+        element: <AnalyticsPage />,
+      },
+      {
+        path: "audit-log",
+        element: <AuditLogPage />,
+      },
+      {
         path: "app-version",
         element: <AppVersionPage />,
-        loader: appVersionPageLoader,
+        loader: adminOnlyLoader(appVersionPageLoader),
       },
       {
         path: "wiki",
         element: <WikiPage />,
-        loader: wikiPageLoader,
+        loader: adminOnlyLoader(wikiPageLoader),
         action: wikiPageAction,
       },
       {
         path: "blog",
         element: <BlogPage />,
-        loader: blogPageLoader,
+        loader: adminOnlyLoader(blogPageLoader),
         action: blogPageAction,
       },
     ]

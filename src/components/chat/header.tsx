@@ -9,7 +9,7 @@ interface ChatHeaderProps {
     onBack?: () => void;
     onSettings?: () => void;
     onRefresh?: () => void;
-    onDelete: () => void
+    onDelete?: () => void
 }
 
 export const ChatHeader: React.FC<ChatHeaderProps> = ({ roomName, roomType, participantCount, isConnected, onRefresh, onDelete }) => {
@@ -42,21 +42,23 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({ roomName, roomType, part
                     >
                         Refresh
                     </button>
-                    <AdminConfirmWrapper
-                        title="Delete room?"
-                        description={`This permanently deletes "${roomName}" and all its messages.`}
-                        onConfirm={onDelete}
-                        variant="danger"
-                        isFixed
-                        confirmWord="delete"
-                    >
-                        <button
-                            type="button"
-                            className="rounded-lg border border-admin-error/40 bg-admin-error/10 px-3 py-2 text-xs font-semibold text-admin-error hover:bg-admin-error/20 transition-colors"
+                    {onDelete ? (
+                        <AdminConfirmWrapper
+                            title="Delete room?"
+                            description={`This permanently deletes "${roomName}" and all its messages.`}
+                            onConfirm={onDelete}
+                            variant="danger"
+                            isFixed
+                            confirmWord="delete"
                         >
-                            Delete room
-                        </button>
-                    </AdminConfirmWrapper>
+                            <button
+                                type="button"
+                                className="rounded-lg border border-admin-error/40 bg-admin-error/10 px-3 py-2 text-xs font-semibold text-admin-error hover:bg-admin-error/20 transition-colors"
+                            >
+                                Delete room
+                            </button>
+                        </AdminConfirmWrapper>
+                    ) : null}
                 </div>
             </div>
         </div>

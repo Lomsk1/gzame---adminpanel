@@ -48,6 +48,7 @@ export default function DeviPromptPage() {
   const [clearOpen, setClearOpen] = useState(false);
   const [restoreId, setRestoreId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saveConfirmOpen, setSaveConfirmOpen] = useState(false);
 
   const slotMeta = useMemo(
     () => slots.find((s) => s.key === activeKey) ?? null,
@@ -111,6 +112,7 @@ export default function DeviPromptPage() {
       toast.error(t("deviPrompt.saveFailed"), { id: toastId, description });
     } finally {
       setSaving(false);
+      setSaveConfirmOpen(false);
     }
   };
 
@@ -284,7 +286,13 @@ export default function DeviPromptPage() {
             <div className="w-full sm:w-auto sm:min-w-[180px]">
               <ButtonComponent
                 type="button"
-                onClick={handleSave}
+                onClick={() => {
+                  if (!text.trim()) {
+                    toast.error(t("deviPrompt.emptyText"));
+                    return;
+                  }
+                  setSaveConfirmOpen(true);
+                }}
                 disabled={saving || !dirty}
                 isLoading={saving}
               >
@@ -418,6 +426,16 @@ export default function DeviPromptPage() {
         confirmLabel={t("deviPrompt.restore")}
         onConfirm={handleRestore}
         onCancel={() => setRestoreId(null)}
+      />
+      <ConfirmDialog
+        open={saveConfirmOpen}
+        title={t("deviPrompt.saveConfirmTitle")}
+        message={t("deviPrompt.saveConfirmMessage")}
+        variant="primary"
+        loading={saving}
+        confirmLabel={t("deviPrompt.saveConfirmCta")}
+        onConfirm={handleSave}
+        onCancel={() => setSaveConfirmOpen(false)}
       />
     </AdminPageShell>
   );

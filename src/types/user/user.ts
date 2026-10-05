@@ -80,6 +80,10 @@ export interface UserDataType {
 
   /* Monetization and Task Limits */
   isSubscribed: boolean;
+  subscriptionStatus?: "active" | "grace_period" | "billing_retry" | "cancelled" | "expired" | "none";
+  subscriptionProvider?: "revenuecat" | "stripe" | "apple" | "admin" | "none";
+  subscriptionExpiresAt?: string;
+  stripe_subscription_id?: string;
   tasksCompletedThisWeek: number;
   taskLimitReset: Date;
 
@@ -88,7 +92,7 @@ export interface UserDataType {
   lastCompletionDate: Date;
   lastStreakCheckDate: Date;
 
-  role: "admin" | "user" | "specialist";
+  role: "admin" | "moderator" | "user" | "specialist";
   avatar_url?: string;
   signup_ip?: string;
 
@@ -120,8 +124,11 @@ export interface UserDataType {
 
 export interface UsersDataType {
   status: "success";
-  fromCache: boolean;
+  fromCache?: boolean;
   total: number;
+  page?: number;
+  limit?: number;
+  pages?: number;
   result: number;
   data: (UserDataType & {
     profile: {

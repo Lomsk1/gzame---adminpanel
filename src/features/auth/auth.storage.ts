@@ -1,15 +1,25 @@
 import Cookies from "js-cookie";
 
 export const AUTH_TOKEN_COOKIE = "auth_token";
-export const AUTH_TOKEN_SESSION = "auth_token";
-export const AUTH_BOOTSTRAP_KEY = "admin_auth_bootstrap";
+/** Legacy location; read once for migration, never written. */
+const LEGACY_TOKEN_SESSION = "auth_token";
+const LEGACY_BOOTSTRAP_KEY = "admin_auth_bootstrap";
+
+/** Server-verified admin session is trusted in memory for this long before re-checking. */
+const VERIFY_TTL_MS = 5 * 60 * 1000;
+let adminVerifiedAt = 0;
 
 export function readStoredToken(): string | null {
-  return (
-    Cookies.get(AUTH_TOKEN_COOKIE) ||
-    sessionStorage.getItem(AUTH_TOKEN_SESSION) ||
-    null
-  );
+  const cookie = Cookies.get(AUTH_TOKEN_COOKIE);
+  if (cookie) return cookie;
+
+  const legacy = sessionStorage.getItem(LEGACY_TOKEN_SESSION);
+  if (legacy) {
+    sessionStorage.removeItem(LEGACY_TOKEN_SESSION);
+    writeStoredToken(legacy);
+    return legacy;
+  }
+  return null;
 }
 
 export function writeStoredToken(token: string): void {
@@ -18,23 +28,22 @@ export function writeStoredToken(token: string): void {
     sameSite: "strict",
     expires: 7,
   });
-  sessionStorage.setItem(AUTH_TOKEN_SESSION, token);
 }
 
 export function clearStoredToken(): void {
   Cookies.remove(AUTH_TOKEN_COOKIE);
-  sessionStorage.removeItem(AUTH_TOKEN_SESSION);
-  sessionStorage.removeItem(AUTH_BOOTSTRAP_KEY);
+  sessionStorage.removeItem(LEGACY_TOKEN_SESSION);
+  sessionStorage.removeItem(LEGACY_BOOTSTRAP_KEY);
+  adminVerifiedAt = 0;
 }
 
-export function markAuthBootstrap(): void {
-  sessionStorage.setItem(AUTH_BOOTSTRAP_KEY, "1");
+/** Call only with a role the server just returned (sign-in or /auth/check). */
+export function markAdminVerified(): void {
+  adminVerifiedAt = Date.now();
 }
 
-export function consumeAuthBootstrap(): boolean {
-  const active = sessionStorage.getItem(AUTH_BOOTSTRAP_KEY) === "1";
-  if (active) sessionStorage.removeItem(AUTH_BOOTSTRAP_KEY);
-  return active;
+export function isAdminVerificationFresh(): boolean {
+  return adminVerifiedAt > 0 && Date.now() - adminVerifiedAt < VERIFY_TTL_MS;
 }
 
 export function isRouterRedirect(err: unknown): err is Response {

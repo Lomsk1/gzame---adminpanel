@@ -7,6 +7,7 @@ import { format } from "date-fns";
 import { AdminSelect, AdminInput } from "../admin/admin-field";
 import { useAdminT } from "../../store/locale/locale";
 import type { AdminMessages } from "../../i18n/translations";
+import { ConfirmDialog } from "../ui/confirm-dialog";
 
 type PayoutDetails = {
   account_holder?: string;
@@ -115,6 +116,7 @@ export function SpecialistPayoutsPanel({ onChanged }: Props) {
   const [editRail, setEditRail] = useState<"auto" | "connect" | "platform">("auto");
   const [editDetails, setEditDetails] = useState<PayoutDetails>({});
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
+  const [confirmPayOpen, setConfirmPayOpen] = useState(false);
 
   const selected = useMemo(
     () => rows.find((r) => r.specialistId === selectedId) ?? null,
@@ -265,6 +267,16 @@ export function SpecialistPayoutsPanel({ onChanged }: Props) {
     }
   };
 
+  const requestPayout = () => {
+    const cents = Math.round(Number(payAmount) * 100);
+    if (!Number.isFinite(cents) || cents <= 0) {
+      setError(t("payments.payouts.errAmount"));
+      return;
+    }
+    setError(null);
+    setConfirmPayOpen(true);
+  };
+
   const recordPayout = async () => {
     if (!selectedId) return;
     const cents = Math.round(Number(payAmount) * 100);
@@ -296,6 +308,7 @@ export function SpecialistPayoutsPanel({ onChanged }: Props) {
       setError(msg);
     } finally {
       setBusy(false);
+      setConfirmPayOpen(false);
     }
   };
 
@@ -840,7 +853,7 @@ export function SpecialistPayoutsPanel({ onChanged }: Props) {
             <button
               type="button"
               disabled={busy || selected.rail !== "platform"}
-              onClick={() => void recordPayout()}
+              onClick={requestPayout}
               className="rounded-xl px-4 py-2.5 text-sm font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 disabled:opacity-50"
             >
               {selected.rail !== "platform"
@@ -879,6 +892,25 @@ export function SpecialistPayoutsPanel({ onChanged }: Props) {
           </GlassCard>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmPayOpen && selected !== null}
+        title={t("payments.payouts.confirmTitle")}
+        message={t("payments.payouts.confirmDesc", {
+          amount: eur(Math.round(Number(payAmount) * 100) || 0),
+          name: selected?.name ?? "—",
+          method: t(`payments.payouts.method.${payMethod}` as keyof AdminMessages),
+          bookings: selectedBookingIds.length
+            ? String(selectedBookingIds.length)
+            : t("payments.payouts.confirmAllCleared"),
+          reference: payRef.trim() || "—",
+        })}
+        confirmLabel={t("payments.payouts.markPaid")}
+        variant="success"
+        loading={busy}
+        onCancel={() => setConfirmPayOpen(false)}
+        onConfirm={() => void recordPayout()}
+      />
     </div>
   );
 }
