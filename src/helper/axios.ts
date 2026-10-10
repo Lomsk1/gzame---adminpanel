@@ -1,8 +1,46 @@
 import axios from "axios";
-import type { AxiosResponse, AxiosError, InternalAxiosRequestConfig } from "axios";
+import type { AxiosInstance, AxiosResponse, AxiosError, InternalAxiosRequestConfig } from "axios";
 import { BASE_URL } from "../config/env.config";
 import useUserStore from "../store/user/user";
+import { useGlobalLoadingStore } from "../store/ui/loading";
 import { clearStoredToken, readStoredToken } from "../features/auth/auth.storage";
+
+declare module "axios" {
+  interface AxiosRequestConfig {
+    /** Skip the global loader (background polling, typing-ahead searches, etc.). */
+    silent?: boolean;
+  }
+  interface InternalAxiosRequestConfig {
+    _globalLoaderTracked?: boolean;
+  }
+}
+
+/** Feed every non-silent request into the global top loader. */
+function trackGlobalLoading(instance: AxiosInstance) {
+  const finish = (config?: InternalAxiosRequestConfig) => {
+    if (config?._globalLoaderTracked) {
+      config._globalLoaderTracked = false;
+      useGlobalLoadingStore.getState().done();
+    }
+  };
+  instance.interceptors.request.use((config) => {
+    if (!config.silent) {
+      config._globalLoaderTracked = true;
+      useGlobalLoadingStore.getState().start();
+    }
+    return config;
+  });
+  instance.interceptors.response.use(
+    (response) => {
+      finish(response.config);
+      return response;
+    },
+    (error: AxiosError) => {
+      finish(error.config);
+      return Promise.reject(error);
+    },
+  );
+}
 
 const getAuthToken = () => {
   const token = readStoredToken() || useUserStore.getState().token;
@@ -123,3 +161,7 @@ export const axiosPublic = axios.create({
     "Content-Type": "application/json",
   },
 });
+
+for (const instance of [axiosAuth, axiosMultipartAuth, axiosMultipart, axiosPublic]) {
+  trackGlobalLoading(instance);
+}

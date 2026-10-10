@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { format, subDays, subMonths } from "date-fns";
+import { format, subDays, subMonths, type Locale } from "date-fns";
 import { LineChart as LineChartIcon, Loader2, RefreshCw } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AdminButton, AdminCard, AdminPageHeader, AdminPageShell } from "../../components/admin";
@@ -7,6 +7,7 @@ import axiosAuth from "../../helper/axios";
 import { adminErrorMessage } from "../../helper/admin-error";
 import { useAdminT } from "../../store/locale/locale";
 import type { AdminMessages } from "../../i18n/translations";
+import { useAdminDateLocale } from "../../i18n/date-locale";
 
 type Bucket = "day" | "week" | "month";
 type Preset = "7d" | "30d" | "90d" | "12m" | "custom";
@@ -71,9 +72,9 @@ const chartTooltip = {
 };
 const axisTick = { fill: "var(--color-admin-text-dim)", fontSize: 11 };
 
-function bucketLabel(key: string, bucket: Bucket): string {
+function bucketLabel(key: string, bucket: Bucket, locale: Locale): string {
   const d = new Date(`${key}T00:00:00`);
-  return bucket === "month" ? format(d, "MMM yyyy") : format(d, "dd MMM");
+  return bucket === "month" ? format(d, "LLL yyyy", { locale }) : format(d, "dd MMM", { locale });
 }
 
 function retentionCell(v: number): string {
@@ -83,6 +84,8 @@ function retentionCell(v: number): string {
 
 export default function AnalyticsPage() {
   const { t } = useAdminT();
+  const { dateLocale, intlTag } = useAdminDateLocale();
+  const num = useCallback((n: number) => n.toLocaleString(intlTag), [intlTag]);
   const [preset, setPreset] = useState<Preset>("30d");
   const [range, setRange] = useState(() => presetRange("30d"));
   const [bucket, setBucket] = useState<Bucket | "auto">("auto");
@@ -114,34 +117,34 @@ export default function AnalyticsPage() {
   }, [load]);
 
   const money = useMemo(() => {
-    const fmt = new Intl.NumberFormat(undefined, {
+    const fmt = new Intl.NumberFormat(intlTag, {
       style: "currency",
       currency: (revenue?.currency ?? "eur").toUpperCase(),
       maximumFractionDigits: 0,
     });
     return (cents: number) => fmt.format(cents / 100);
-  }, [revenue?.currency]);
+  }, [revenue?.currency, intlTag]);
 
   const revenueChart = useMemo(
     () =>
       (revenue?.series ?? []).map((r) => ({
-        label: bucketLabel(r.bucket, revenue!.range.bucket),
+        label: bucketLabel(r.bucket, revenue!.range.bucket, dateLocale),
         subscriptions: r.subscriptionCents / 100,
         bookings: r.bookingTakeCents / 100,
         courses: r.courseTakeCents / 100,
         newSubs: r.newSubscriptions,
         cancelled: -r.cancelledSubscriptions,
       })),
-    [revenue],
+    [revenue, dateLocale],
   );
   const usersChart = useMemo(
     () =>
       (retention?.series ?? []).map((r) => ({
-        label: bucketLabel(r.bucket, retention!.range.bucket),
+        label: bucketLabel(r.bucket, retention!.range.bucket, dateLocale),
         signups: r.signups,
         active: r.activeUsers,
       })),
-    [retention],
+    [retention, dateLocale],
   );
 
   const totals = revenue?.totals;
@@ -161,17 +164,17 @@ export default function AnalyticsPage() {
     },
     {
       label: t("analytics.kpi.subscribers"),
-      value: (totals?.activeSubscribers ?? 0).toLocaleString(),
+      value: num(totals?.activeSubscribers ?? 0),
       hint: t("analytics.kpi.netSubs", { value: `${netSubs >= 0 ? "+" : ""}${netSubs}` }),
     },
     {
       label: t("analytics.kpi.signups"),
-      value: (rt?.signups ?? 0).toLocaleString(),
-      hint: t("analytics.kpi.totalUsers", { count: (rt?.totalUsers ?? 0).toLocaleString() }),
+      value: num(rt?.signups ?? 0),
+      hint: t("analytics.kpi.totalUsers", { count: num(rt?.totalUsers ?? 0) }),
     },
     {
       label: t("analytics.kpi.activeUsers"),
-      value: `${(rt?.dau ?? 0).toLocaleString()} / ${(rt?.wau ?? 0).toLocaleString()} / ${(rt?.mau ?? 0).toLocaleString()}`,
+      value: `${num(rt?.dau ?? 0)} / ${num(rt?.wau ?? 0)} / ${num(rt?.mau ?? 0)}`,
       hint: t("analytics.kpi.stickiness", { value: `${Math.round((rt?.stickiness ?? 0) * 100)}%` }),
     },
   ];
@@ -344,9 +347,9 @@ export default function AnalyticsPage() {
                 {retention.cohorts.map((c) => (
                   <tr key={c.cohort} className="border-t border-admin-border/40">
                     <td className="whitespace-nowrap px-3 py-1.5 text-left font-mono text-admin-text-dim">
-                      {format(new Date(`${c.cohort}T00:00:00`), "dd MMM yy")}
+                      {format(new Date(`${c.cohort}T00:00:00`), "dd MMM yy", { locale: dateLocale })}
                     </td>
-                    <td className="px-3 py-1.5 text-right font-mono text-admin-text">{c.size.toLocaleString()}</td>
+                    <td className="px-3 py-1.5 text-right font-mono text-admin-text">{num(c.size)}</td>
                     {c.weeks.map((v, k) => (
                       <td key={k} className="px-1 py-1">
                         {v == null ? (

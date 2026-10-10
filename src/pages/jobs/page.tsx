@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import axiosAuth from "../../helper/axios";
 import { adminErrorMessage } from "../../helper/admin-error";
 import { useAdminT } from "../../store/locale/locale";
+import { useAdminDateLocale } from "../../i18n/date-locale";
 
 type Job = {
   key: string;
@@ -50,6 +51,9 @@ function jobHealth(j: Job): "error" | "warning" | "success" | "default" {
 
 export default function JobsPage() {
   const { t } = useAdminT();
+  const { dateLocale, intlTag } = useAdminDateLocale();
+  const fullDate = (iso: string) => format(new Date(iso), "dd MMM yyyy HH:mm:ss", { locale: dateLocale });
+  const relative = (iso: string) => formatDistanceToNow(new Date(iso), { addSuffix: true, locale: dateLocale });
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [runs, setRuns] = useState<RunPage | null>(null);
@@ -60,10 +64,10 @@ export default function JobsPage() {
   const [confirmJob, setConfirmJob] = useState<Job | null>(null);
   const [starting, setStarting] = useState(false);
 
-  const loadJobs = useCallback(async () => {
+  const loadJobs = useCallback(async (silent = false) => {
     setLoading(true);
     try {
-      const res = await axiosAuth.get<{ data: Job[] }>("/api/v1/stats/jobs");
+      const res = await axiosAuth.get<{ data: Job[] }>("/api/v1/stats/jobs", { silent });
       setJobs(res.data.data);
     } catch (err) {
       toast.error(adminErrorMessage(err, t("ops.loadFailed")));
@@ -72,11 +76,12 @@ export default function JobsPage() {
     }
   }, [t]);
 
-  const loadRuns = useCallback(async () => {
+  const loadRuns = useCallback(async (silent = false) => {
     setRunsLoading(true);
     try {
       const res = await axiosAuth.get<{ data: RunPage }>("/api/v1/stats/jobs/runs", {
         params: { job: selected || undefined, failed: failedOnly ? "1" : undefined, page, limit: 30 },
+        silent,
       });
       setRuns(res.data.data);
     } catch {
@@ -98,8 +103,8 @@ export default function JobsPage() {
   useEffect(() => {
     if (!anyRunning) return;
     const id = window.setInterval(() => {
-      void loadJobs();
-      void loadRuns();
+      void loadJobs(true);
+      void loadRuns(true);
     }, 5000);
     return () => window.clearInterval(id);
   }, [anyRunning, loadJobs, loadRuns]);
@@ -157,7 +162,7 @@ export default function JobsPage() {
         ].map((k) => (
           <AdminCard key={k.label} className="space-y-1">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-admin-text-muted">{k.label}</p>
-            <p className={`text-2xl font-black ${k.tone}`}>{loading && !jobs ? "…" : k.value.toLocaleString()}</p>
+            <p className={`text-2xl font-black ${k.tone}`}>{loading && !jobs ? "…" : k.value.toLocaleString(intlTag)}</p>
           </AdminCard>
         ))}
       </div>
@@ -227,8 +232,8 @@ export default function JobsPage() {
                               <AdminBadge tone={j.lastRun.status === "failed" ? "error" : "success"}>
                                 {j.lastRun.status === "failed" ? t("jobs.failed") : t("jobs.ok")}
                               </AdminBadge>
-                              <span className="text-admin-text-dim" title={format(new Date(j.lastRun.started_at), "dd MMM yyyy HH:mm:ss")}>
-                                {formatDistanceToNow(new Date(j.lastRun.started_at), { addSuffix: true })}
+                              <span className="text-admin-text-dim" title={fullDate(j.lastRun.started_at)}>
+                                {relative(j.lastRun.started_at)}
                               </span>
                             </div>
                             {j.lastRun.error ? (
@@ -241,9 +246,9 @@ export default function JobsPage() {
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-admin-text-dim">
                         {j.nextRun ? (
-                          <span className="flex items-center gap-1" title={format(new Date(j.nextRun), "dd MMM yyyy HH:mm:ss")}>
+                          <span className="flex items-center gap-1" title={fullDate(j.nextRun)}>
                             <Clock className="h-3 w-3" />
-                            {formatDistanceToNow(new Date(j.nextRun), { addSuffix: true })}
+                            {relative(j.nextRun)}
                           </span>
                         ) : (
                           "—"
@@ -337,7 +342,7 @@ export default function JobsPage() {
               <tbody className="divide-y divide-admin-border/50">
                 {runs.items.map((r) => (
                   <tr key={r._id} className="align-top hover:bg-admin-elevated/40">
-                    <td className="whitespace-nowrap px-4 py-2.5 text-admin-text-dim">{format(new Date(r.started_at), "dd MMM HH:mm:ss")}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-admin-text-dim">{format(new Date(r.started_at), "dd MMM HH:mm:ss", { locale: dateLocale })}</td>
                     <td className="px-4 py-2.5 font-semibold text-admin-text">{r.job}</td>
                     <td className="px-4 py-2.5">
                       <AdminBadge tone={r.status === "failed" ? "error" : "success"}>

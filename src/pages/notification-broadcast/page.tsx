@@ -155,11 +155,12 @@ export default function NotificationBroadcastPage() {
     };
   }, [segmentKey, t]);
 
-  const loadHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (silent = false) => {
     setHistoryLoading(true);
     try {
       const res = await axiosAuth.get<CampaignList>("/api/v1/notification/campaigns", {
         params: { page: historyPage, limit: 15 },
+        silent,
       });
       setHistory(res.data);
     } catch (err) {
@@ -175,7 +176,7 @@ export default function NotificationBroadcastPage() {
 
   useEffect(() => {
     if (!history?.data.some((c) => c.status === "sending")) return;
-    const timer = window.setInterval(() => void loadHistory(), 4000);
+    const timer = window.setInterval(() => void loadHistory(true), 4000);
     return () => window.clearInterval(timer);
   }, [history, loadHistory]);
 

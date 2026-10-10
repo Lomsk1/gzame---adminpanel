@@ -1,9 +1,16 @@
+import { useAdminT } from "../../store/locale/locale";
+
 export default function LoaderMain() {
+  const { t } = useAdminT();
   return (
-    <div className="flex min-h-screen w-screen items-center justify-center bg-admin-bg text-admin-text font-sans">
-      <div className="flex items-center gap-3 rounded-xl border border-admin-border bg-admin-card px-5 py-4 shadow-[var(--shadow-admin)]">
-        <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-admin-primary" />
-        <span className="text-sm font-semibold">Loading...</span>
+    <div className="flex min-h-screen w-screen items-center justify-center bg-admin-bg font-sans text-admin-text">
+      <div className="admin-fade-in flex flex-col items-center gap-4">
+        <div className="relative h-12 w-12">
+          <span className="absolute inset-0 rounded-full border-2 border-admin-border" />
+          <span className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-admin-primary border-r-admin-accent" />
+          <span className="absolute inset-[14px] animate-pulse rounded-full bg-admin-primary/70 shadow-[0_0_16px_rgba(45,212,191,0.6)]" />
+        </div>
+        <span className="text-sm font-semibold text-admin-text-dim">{t("common.loading")}</span>
       </div>
     </div>
   );
