@@ -13,6 +13,8 @@ import AIGeminiPage from "./pages/ai/ai";
 import { geminiAction } from "./features/ai/ai.actions";
 import DeviPromptPage from "./pages/ai/devi-prompt/page";
 import { deviPromptPageLoader } from "./features/devi-prompt/devi-prompt.loaders";
+import DeviPerformancePage from "./pages/ai/devi-performance/page";
+import { deviRuntimePageLoader } from "./features/devi-runtime/devi-runtime.loaders";
 import { AIInstructionLoader } from "./features/ai/ai.loaders";
 import AIGeminiLogsPage from "./pages/ai/log/ai-logs";
 import { userStatsLoader } from "./features/stats/user.loaders";
@@ -105,20 +107,25 @@ export const router = createBrowserRouter([
             loader: adminOnlyLoader(aiOverviewLoader),
           },
           {
-            index: true,
-            element: <AIGeminiPage />,
-            action: geminiAction,
-            loader: adminOnlyLoader(AIInstructionLoader),
-          },
-          {
             path: "devi-prompt",
             element: <DeviPromptPage />,
             loader: adminOnlyLoader(deviPromptPageLoader),
           },
           {
+            path: "devi-performance",
+            element: <DeviPerformancePage />,
+            loader: adminOnlyLoader(deviRuntimePageLoader),
+          },
+          {
             path: "memory",
             element: <AiMemoryPage />,
             loader: adminOnlyLoader(aiMemoryLoader),
+          },
+          {
+            index: true,
+            element: <AIGeminiPage />,
+            action: geminiAction,
+            loader: adminOnlyLoader(AIInstructionLoader),
           },
           {
             path: "logs",

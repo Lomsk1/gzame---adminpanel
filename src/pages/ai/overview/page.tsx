@@ -12,6 +12,7 @@ import {
   GitBranch,
   Clock,
   Wand2,
+  Gauge,
 } from "lucide-react";
 import { StatCard } from "../../../components/stats/stat-card";
 import { GlassCard } from "../../../components/cards/card-glass";
@@ -22,13 +23,15 @@ import { memoryKindLabel } from "../../../i18n/domain-labels";
 import { AdminPageHeader, AdminPageShell } from "../../../components/admin";
 import { useAdminT } from "../../../store/locale/locale";
 
+/** Same flow as sidebar AI nav: Devi tools together, then knowledge, then oracle/ops. */
 const QUICK_LINK_KEYS = [
-  { to: "/system-checks", titleKey: "aiOverview.quickLinks.systemChecks", descKey: "aiOverview.quickLinks.systemChecksDesc", icon: Activity },
   { to: "/ai/devi-prompt", titleKey: "aiOverview.quickLinks.deviPrompt", descKey: "aiOverview.quickLinks.deviPromptDesc", icon: Wand2 },
+  { to: "/ai/devi-performance", titleKey: "aiOverview.quickLinks.deviRuntime", descKey: "aiOverview.quickLinks.deviRuntimeDesc", icon: Gauge },
   { to: "/wiki", titleKey: "aiOverview.quickLinks.wiki", descKey: "aiOverview.quickLinks.wikiDesc", icon: BookOpen },
   { to: "/ai/memory", titleKey: "aiOverview.quickLinks.memory", descKey: "aiOverview.quickLinks.memoryDesc", icon: Brain },
   { to: "/ai", titleKey: "aiOverview.quickLinks.oracle", descKey: "aiOverview.quickLinks.oracleDesc", icon: Sparkles },
   { to: "/ai/logs", titleKey: "aiOverview.quickLinks.logs", descKey: "aiOverview.quickLinks.logsDesc", icon: ScrollText },
+  { to: "/system-checks", titleKey: "aiOverview.quickLinks.systemChecks", descKey: "aiOverview.quickLinks.systemChecksDesc", icon: Activity },
 ] as const;
 
 export default function AiOverviewPage() {

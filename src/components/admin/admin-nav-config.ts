@@ -30,6 +30,7 @@ import {
   LifeBuoy,
   LineChart,
   Timer,
+  Gauge,
 } from "lucide-react";
 import type { AdminMessages } from "../../i18n/translations";
 import { canOpenPath } from "../../features/auth/role-access";
@@ -100,9 +101,11 @@ export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
   {
     labelKey: "nav.groups.ai",
     links: [
+      // Hub first, then DEVI tools together, then knowledge/memory, then oracle/ops.
       { to: "/ai/overview", labelKey: "nav.aiOverview", icon: Cpu },
-      { to: "/wiki", labelKey: "nav.wiki", icon: BookOpen },
       { to: "/ai/devi-prompt", labelKey: "nav.deviPrompt", icon: Wand2 },
+      { to: "/ai/devi-performance", labelKey: "nav.deviRuntime", icon: Gauge },
+      { to: "/wiki", labelKey: "nav.wiki", icon: BookOpen },
       { to: "/ai/memory", labelKey: "nav.aiMemory", icon: Brain },
       { to: "/ai", labelKey: "nav.aiOracle", icon: Sparkles },
       { to: "/ai/logs", labelKey: "nav.aiLogs", icon: ScrollText },
