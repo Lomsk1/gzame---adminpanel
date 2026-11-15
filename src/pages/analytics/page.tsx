@@ -451,7 +451,9 @@ export default function AnalyticsPage() {
                 data={revenueChart}
                 margin={{ left: 0, right: 8, top: 8, bottom: 0 }}
                 onClick={(state) => {
-                  const key = (state?.activePayload?.[0]?.payload as { key?: string } | undefined)?.key;
+                  const idx = state?.activeIndex;
+                  const key =
+                    typeof idx === "number" ? revenueChart[idx]?.key : undefined;
                   if (!key || !revenue) return;
                   const row = revenue.series.find((r) => r.bucket === key) ?? null;
                   setDrill(row);

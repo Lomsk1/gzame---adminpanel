@@ -388,8 +388,8 @@ export function PsychotypeByCountryCard({ onDrill }: Props) {
                       <XAxis type="number" tick={{ fontSize: 10 }} allowDecimals={false} />
                       <YAxis type="category" dataKey="id" width={88} tick={{ fontSize: 10 }} />
                       <Tooltip
-                        formatter={(value: number, _name, item) => [
-                          `${value} (${(item?.payload as { share?: number })?.share ?? 0}%)`,
+                        formatter={(value, _name, item) => [
+                          `${Number(value ?? 0)} (${(item?.payload as { share?: number } | undefined)?.share ?? 0}%)`,
                           t("users.psychoCountry.count"),
                         ]}
                         contentStyle={{

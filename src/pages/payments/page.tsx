@@ -51,7 +51,11 @@ function bucketShort(key: string, bucket: RevenueSpark["range"]["bucket"], local
   return bucket === "month" ? format(d, "LLL yy", { locale }) : format(d, "dd MMM", { locale });
 }
 
-function paymentsKpiItems(overview: PaymentsOverview, t: (k: string) => string, vol: PaymentsOverview["bookingVolume"]): KpiItem[] {
+function paymentsKpiItems(
+  overview: PaymentsOverview,
+  t: (k: keyof import("../../i18n/translations").AdminMessages) => string,
+  vol: PaymentsOverview["bookingVolume"] | undefined,
+): KpiItem[] {
   return [
     { key: "subscribed", label: t("payments.stats.subscribedUsers"), value: String(overview.subscribedUsers) },
     { key: "gross", label: t("payments.stats.grossVolume"), value: eur(vol?.totalChargeCents ?? 0) },

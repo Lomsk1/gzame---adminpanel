@@ -203,7 +203,7 @@ export function WorldChoropleth({
                 );
               })}
               {/* Crisp shared borders on top of fills */}
-              {borders ? (
+              {borders?.svgPath ? (
                 <path
                   d={borders.svgPath}
                   fill="none"
