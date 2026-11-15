@@ -1,5 +1,6 @@
 import type { ReportListItem } from "../../features/reports/reports.loaders";
 import { useAdminT } from "../../store/locale/locale";
+import { isReportActionable } from "./report-utils";
 
 type Props = {
   report: ReportListItem;
@@ -10,7 +11,8 @@ type Props = {
 export function ReportQueueRow({ report, active, onSelect }: Props) {
   const { t } = useAdminT();
   const evidence = report.dispute_evidence_urls?.length ?? 0;
-  const open = report.status === "disputed" && !report.dispute_resolved_at;
+  const actionable = isReportActionable(report);
+  const disputed = report.status === "disputed" && !report.dispute_resolved_at;
 
   return (
     <button
@@ -26,15 +28,21 @@ export function ReportQueueRow({ report, active, onSelect }: Props) {
         <p className="text-sm font-semibold text-admin-text line-clamp-1">
           {report.service_snapshot?.title}
         </p>
-        {open ? (
-          <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300 border border-amber-500/30">
-            {t("queue.open")}
-          </span>
-        ) : (
-          <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300 border border-emerald-500/25">
-            {t("queue.done")}
-          </span>
-        )}
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          {actionable ? (
+            <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300 border border-amber-500/30">
+              {t("reports.underReview")}
+            </span>
+          ) : disputed ? (
+            <span className="rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-orange-300 border border-orange-500/30">
+              {t("queue.open")}
+            </span>
+          ) : (
+            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300 border border-emerald-500/25">
+              {t("queue.done")}
+            </span>
+          )}
+        </span>
       </div>
       <p className="text-xs text-admin-text-dim mt-1.5 line-clamp-2 leading-relaxed">
         {report.dispute_reason || t("reports.noDescription")}

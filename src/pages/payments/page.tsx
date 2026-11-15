@@ -1,24 +1,355 @@
 import { useLoaderData, useRevalidator, useSearchParams, useNavigation } from "react-router";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import axiosAuth from "../../helper/axios";
 import { GlassCard } from "../../components/cards/card-glass";
-import { MetricCard } from "../../components/ui/psychotypeBadge";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Legend,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { DisputeResolvePanel } from "../../components/payments/dispute-resolve-panel";
 import { BookingLedgerPanel } from "../../components/payments/booking-ledger-panel";
 import { AmbassadorNetworkPanel } from "../../components/payments/ambassador-network-panel";
 import { SpecialistPayoutsPanel } from "../../components/payments/specialist-payouts-panel";
 import { BookingActionsPanel } from "../../components/payments/booking-actions-panel";
 import { CourseOrdersPanel } from "../../components/payments/course-orders-panel";
-import type { paymentsPageLoader } from "../../features/payments/payments.loaders";
+import type { paymentsPageLoader, PaymentsOverview } from "../../features/payments/payments.loaders";
 import { formatPrice } from "../../components/specialists/constants";
-import { format } from "date-fns";
-import { AdminPageHeader, AdminPageShell, AdminInput, AdminCheckbox } from "../../components/admin";
+import { format, subDays, type Locale } from "date-fns";
+import { AdminCard, AdminPageHeader, AdminPageShell, AdminInput, AdminCheckbox } from "../../components/admin";
+import { KpiSparkStrip, type KpiItem } from "../../components/charts/kpi-spark-strip";
+import { ADMIN_CHART_COLORS, adminAxisTick, adminChartTooltip } from "../../components/charts/chart-theme";
 import { useAdminT } from "../../store/locale/locale";
+import { useAdminDateLocale } from "../../i18n/date-locale";
+
+type RevenueSparkRow = {
+  bucket: string;
+  bookingGmvCents: number;
+  bookingTakeCents: number;
+};
+type RevenueSpark = {
+  range: { bucket: "day" | "week" | "month" };
+  series: RevenueSparkRow[];
+};
 
 const PAYMENT_TABS = ["overview", "bookings", "courses", "payouts", "subscriptions", "ambassadors", "accruals", "compliance"] as const;
 
 function eur(cents: number) {
   return formatPrice(cents, "EUR");
+}
+
+function bucketShort(key: string, bucket: RevenueSpark["range"]["bucket"], locale: Locale) {
+  const d = new Date(`${key}T00:00:00`);
+  return bucket === "month" ? format(d, "LLL yy", { locale }) : format(d, "dd MMM", { locale });
+}
+
+function paymentsKpiItems(overview: PaymentsOverview, t: (k: string) => string, vol: PaymentsOverview["bookingVolume"]): KpiItem[] {
+  return [
+    { key: "subscribed", label: t("payments.stats.subscribedUsers"), value: String(overview.subscribedUsers) },
+    { key: "gross", label: t("payments.stats.grossVolume"), value: eur(vol?.totalChargeCents ?? 0) },
+    {
+      key: "fees",
+      label: t("payments.stats.platformFees"),
+      value: eur((vol?.platformFeeCents ?? 0) + (vol?.serviceFeeCents ?? 0)),
+    },
+    {
+      key: "payoutDue",
+      label: t("payments.stats.payoutDue"),
+      value: eur(overview.payoutOps?.clearedDueCents ?? 0),
+      hint: (overview.payoutOps?.dueCount ?? 0) > 0 ? String(overview.payoutOps?.dueCount) : undefined,
+    },
+  ];
+}
+
+function PaymentsOverviewPanel({
+  overview,
+  onOpenPayouts,
+}: {
+  overview: PaymentsOverview;
+  onOpenPayouts: () => void;
+}) {
+  const { t } = useAdminT();
+  const { dateLocale } = useAdminDateLocale();
+  const [revenue, setRevenue] = useState<RevenueSpark | null>(null);
+
+  useEffect(() => {
+    const to = format(new Date(), "yyyy-MM-dd");
+    const from = format(subDays(new Date(), 29), "yyyy-MM-dd");
+    let cancelled = false;
+    void axiosAuth
+      .get<{ data: RevenueSpark }>("/api/v1/stats/analytics/revenue", { params: { from, to } })
+      .then((res) => {
+        if (!cancelled) setRevenue(res.data.data);
+      })
+      .catch(() => {
+        if (!cancelled) setRevenue(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const statusLabel = (status: string) => {
+    if (!status) return t("payments.unknown");
+    const key = `payments.status.${status}` as "payments.status.paid";
+    const translated = t(key);
+    return translated === key ? status : translated;
+  };
+
+  const bookingChartRows = useMemo(
+    () =>
+      Object.entries(overview.bookingsByStatus ?? {})
+        .map(([name, value]) => ({ name: statusLabel(name), value, key: name }))
+        .sort((a, b) => b.value - a.value),
+    [overview.bookingsByStatus, t],
+  );
+
+  const subsChartRows = useMemo(
+    () =>
+      Object.entries(overview.subscriptionsByStatus ?? {}).map(([status, count]) => ({
+        key: status || "unknown",
+        label: statusLabel(status),
+        count,
+      })),
+    [overview.subscriptionsByStatus, t],
+  );
+
+  const gmvSeries = useMemo(() => {
+    const bucket = revenue?.range.bucket ?? "day";
+    return (revenue?.series ?? []).map((r) => ({
+      key: r.bucket,
+      label: bucketShort(r.bucket, bucket, dateLocale),
+      gmv: r.bookingGmvCents / 100,
+      take: r.bookingTakeCents / 100,
+    }));
+  }, [revenue, dateLocale]);
+
+  const accrualTotalCents = useMemo(
+    () =>
+      Object.values(overview.ambassadorAccruals ?? {}).reduce((sum, row) => sum + (row.totalCents ?? 0), 0),
+    [overview.ambassadorAccruals],
+  );
+
+  const accrualCount = useMemo(
+    () => Object.values(overview.ambassadorAccruals ?? {}).reduce((sum, row) => sum + row.count, 0),
+    [overview.ambassadorAccruals],
+  );
+
+  const ops = overview.payoutOps;
+
+  return (
+    <div className="space-y-5 admin-fade-up">
+      {(ops?.dueCount ?? 0) > 0 || (ops?.missingPayoutDetails ?? 0) > 0 ? (
+        <AdminCard className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-admin-text">{t("payments.stats.payoutOpsTitle")}</h2>
+            <p className="text-xs text-admin-text-dim mt-1">{t("payments.stats.payoutOpsHint")}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenPayouts}
+            className="rounded-xl px-4 py-2 text-sm font-semibold border border-admin-primary bg-admin-primary/15 text-admin-primary"
+          >
+            {t("payments.stats.openPayoutQueue")}
+          </button>
+        </AdminCard>
+      ) : null}
+
+      <AdminCard padding="sm">
+        <h2 className="text-sm font-semibold text-admin-text mb-4">{t("payments.overview.charts")}</h2>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="min-w-0">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-admin-text-dim mb-2">
+              {t("payments.overview.bookingsMix")}
+            </h3>
+            <div className="relative w-full overflow-hidden" style={{ height: Math.max(160, bookingChartRows.length * 36) }}>
+              {bookingChartRows.length === 0 ? (
+                <p className="text-sm text-admin-text-dim py-6 text-center">{t("common.noResults")}</p>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                  <BarChart data={bookingChartRows} layout="vertical" margin={{ left: 4, right: 16, top: 4, bottom: 4 }}>
+                    <XAxis type="number" hide />
+                    <YAxis
+                      dataKey="name"
+                      type="category"
+                      width={96}
+                      tick={{ fill: "var(--color-admin-text-dim)", fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip {...adminChartTooltip} />
+                    <Bar dataKey="value" radius={[0, 6, 6, 0]} barSize={22}>
+                      {bookingChartRows.map((row, i) => (
+                        <Cell key={row.key} fill={ADMIN_CHART_COLORS[i % ADMIN_CHART_COLORS.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-admin-text-dim mb-2">
+              {t("payments.overview.subsMix")}
+            </h3>
+            <div className="relative w-full overflow-hidden h-[220px]">
+              {subsChartRows.length === 0 ? (
+                <p className="text-sm text-admin-text-dim py-6 text-center">{t("common.noResults")}</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={220} minWidth={0}>
+                  <BarChart data={subsChartRows} margin={{ top: 8, right: 8, left: 0, bottom: 8 }}>
+                    <CartesianGrid stroke="var(--color-admin-border)" strokeDasharray="3 3" opacity={0.5} />
+                    <XAxis dataKey="label" tick={adminAxisTick} interval={0} tickMargin={6} height={36} />
+                    <YAxis tick={adminAxisTick} width={28} allowDecimals={false} />
+                    <Tooltip {...adminChartTooltip} />
+                    <Bar dataKey="count" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                      {subsChartRows.map((row, i) => (
+                        <Cell key={row.key} fill={ADMIN_CHART_COLORS[i % ADMIN_CHART_COLORS.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          <div className="min-w-0 lg:col-span-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-admin-text-dim mb-2">
+              {t("payments.overview.gmvTrend")}
+            </h3>
+            <div className="relative w-full overflow-hidden h-[200px]">
+              {gmvSeries.length === 0 ? (
+                <p className="text-sm text-admin-text-dim py-6 text-center">{t("common.noResults")}</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={200} minWidth={0}>
+                  <ComposedChart data={gmvSeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid stroke="var(--color-admin-border)" strokeDasharray="3 3" opacity={0.5} />
+                    <XAxis dataKey="label" tick={adminAxisTick} interval="preserveStartEnd" minTickGap={24} />
+                    <YAxis tick={adminAxisTick} width={40} tickFormatter={(v) => String(v)} />
+                    <Tooltip {...adminChartTooltip} />
+                    <Legend wrapperStyle={{ fontSize: 11, color: "var(--color-admin-text-dim)" }} />
+                    <Line
+                      type="monotone"
+                      dataKey="gmv"
+                      name="GMV"
+                      stroke="#2B6CB0"
+                      strokeWidth={2}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="take"
+                      name="Take"
+                      stroke="#1E6B59"
+                      strokeWidth={2}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+        </div>
+      </AdminCard>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <AdminCard className="lg:col-span-2 overflow-x-auto">
+          <h2 className="text-sm font-semibold text-admin-text mb-3">{t("payments.overview.recent")}</h2>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-admin-text-dim border-b border-admin-border">
+                <th className="py-2 pr-3">{t("payments.table.date")}</th>
+                <th className="py-2 pr-3">{t("payments.table.service")}</th>
+                <th className="py-2 pr-3">{t("payments.table.specialist")}</th>
+                <th className="py-2 pr-3">{t("payments.table.client")}</th>
+                <th className="py-2">{t("payments.table.status")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(overview.recentBookings ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-sm text-admin-text-dim">
+                    {t("common.noResults")}
+                  </td>
+                </tr>
+              ) : (
+                overview.recentBookings.map((raw) => {
+                  const b = raw as {
+                    _id?: string;
+                    status?: string;
+                    scheduled_at?: string;
+                    created_at?: string;
+                    service_snapshot?: { title?: string };
+                    specialist_id?: { name?: string };
+                    user_id?: { nickname?: string; email?: string };
+                  };
+                  const when = b.scheduled_at ?? b.created_at;
+                  return (
+                    <tr key={String(b._id)} className="border-b border-admin-border/40">
+                      <td className="py-2 pr-3 whitespace-nowrap text-xs">
+                        {when ? format(new Date(when), "yyyy-MM-dd HH:mm") : "—"}
+                      </td>
+                      <td className="py-2 pr-3">{b.service_snapshot?.title ?? "—"}</td>
+                      <td className="py-2 pr-3">{b.specialist_id?.name ?? "—"}</td>
+                      <td className="py-2 pr-3">{b.user_id?.nickname ?? b.user_id?.email ?? "—"}</td>
+                      <td className="py-2 font-mono text-xs">{b.status ?? "—"}</td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </AdminCard>
+
+        <div className="flex flex-col gap-4">
+          <AdminCard>
+            <h2 className="text-sm font-semibold text-admin-text mb-3">{t("payments.overview.walletHint")}</h2>
+            <ul className="space-y-2 text-sm">
+              <li className="flex justify-between gap-2 py-0.5">
+                <span className="text-admin-text-dim">{t("payments.wallet.wallet")}</span>
+                <span className="font-mono text-admin-text">{eur(ops?.walletAvailableCents ?? 0)}</span>
+              </li>
+              <li className="flex justify-between gap-2 py-0.5">
+                <span className="text-admin-text-dim">{t("payments.wallet.connect")}</span>
+                <span className="font-mono text-admin-text">{ops?.connectRail ?? 0}</span>
+              </li>
+              <li className="flex justify-between gap-2 py-0.5">
+                <span className="text-admin-text-dim">{t("payments.wallet.portal")}</span>
+                <span className="font-mono text-admin-text">{ops?.portalSpecialists ?? 0}</span>
+              </li>
+              <li className="flex justify-between gap-2">
+                <span className="text-admin-text-dim">{t("payments.stats.platformRail")}</span>
+                <span className="font-mono text-admin-text">{ops?.platformRail ?? 0}</span>
+              </li>
+              <li className="flex justify-between gap-2">
+                <span className="text-admin-text-dim">{t("payments.stats.missingPayoutDetails")}</span>
+                <span className="font-mono text-admin-text">{ops?.missingPayoutDetails ?? 0}</span>
+              </li>
+            </ul>
+          </AdminCard>
+
+          <AdminCard>
+            <h2 className="text-sm font-semibold text-admin-text mb-3">{t("payments.stats.ambassadorAccruals")}</h2>
+            <p className="text-2xl font-bold tabular-nums text-admin-text">{eur(accrualTotalCents)}</p>
+            <p className="text-xs text-admin-text-dim mt-1">
+              {t("payments.tab.accruals")}: <span className="tabular-nums font-mono">{accrualCount}</span>
+            </p>
+          </AdminCard>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function PaymentsLoadingSkeleton() {
@@ -89,97 +420,14 @@ export default function PaymentsPage() {
         ))}
       </div>
 
+      {!isLoading && overview ? (
+        <KpiSparkStrip items={paymentsKpiItems(overview, t, vol)} />
+      ) : null}
+
       {isLoading ? <PaymentsLoadingSkeleton /> : null}
 
       {!isLoading && activeTab === "overview" && overview ? (
-        <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <MetricCard label={t("payments.stats.subscribedUsers")} value={String(overview.subscribedUsers)} variant="primary" />
-            <MetricCard label={t("payments.stats.paidBookings")} value={String(vol?.count ?? 0)} variant="accent" />
-            <MetricCard label={t("payments.stats.grossVolume")} value={eur(vol?.totalChargeCents ?? 0)} variant="primary" />
-            <MetricCard
-              label={t("payments.stats.platformFees")}
-              value={eur((vol?.platformFeeCents ?? 0) + (vol?.serviceFeeCents ?? 0))}
-              variant="warning"
-            />
-            <MetricCard
-              label={t("payments.stats.ambassadorAccruals")}
-              value={String(
-                Object.values(overview.ambassadorAccruals ?? {}).reduce(
-                  (sum, row) => sum + row.count,
-                  0,
-                ),
-              )}
-              variant="accent"
-            />
-            <MetricCard
-              label={t("payments.stats.payoutDue")}
-              value={eur(overview.payoutOps?.clearedDueCents ?? 0)}
-              variant="warning"
-            />
-            <MetricCard
-              label={t("payments.stats.payoutDueCount")}
-              value={String(overview.payoutOps?.dueCount ?? 0)}
-              variant="warning"
-            />
-            <MetricCard
-              label={t("payments.stats.platformRail")}
-              value={String(overview.payoutOps?.platformRail ?? 0)}
-              variant="accent"
-            />
-            <MetricCard
-              label={t("payments.stats.missingPayoutDetails")}
-              value={String(overview.payoutOps?.missingPayoutDetails ?? 0)}
-              variant="warning"
-            />
-          </div>
-
-          {(overview.payoutOps?.dueCount ?? 0) > 0 ||
-          (overview.payoutOps?.missingPayoutDetails ?? 0) > 0 ? (
-            <GlassCard className="p-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold text-admin-text">
-                  {t("payments.stats.payoutOpsTitle")}
-                </h2>
-                <p className="text-xs text-admin-text-dim mt-1">
-                  {t("payments.stats.payoutOpsHint")}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTab("payouts")}
-                className="rounded-xl px-4 py-2 text-sm font-semibold border border-admin-primary bg-admin-primary/15 text-admin-primary"
-              >
-                {t("payments.stats.openPayoutQueue")}
-              </button>
-            </GlassCard>
-          ) : null}
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <GlassCard className="p-4">
-              <h2 className="text-sm font-bold text-admin-text mb-3">{t("payments.bookingsByStatus")}</h2>
-              <ul className="space-y-2 text-sm">
-                {Object.entries(overview.bookingsByStatus ?? {}).map(([status, count]) => (
-                  <li key={status} className="flex justify-between">
-                    <span className="text-admin-text-dim">{status}</span>
-                    <span className="font-mono text-admin-text">{count}</span>
-                  </li>
-                ))}
-              </ul>
-            </GlassCard>
-            <GlassCard className="p-4">
-              <h2 className="text-sm font-bold text-admin-text mb-3">{t("payments.stripeSubscriptions")}</h2>
-              <ul className="space-y-2 text-sm">
-                {Object.entries(overview.subscriptionsByStatus ?? {}).map(([status, count]) => (
-                  <li key={status} className="flex justify-between">
-                    <span className="text-admin-text-dim">{status || t("payments.unknown")}</span>
-                    <span className="font-mono text-admin-text">{count}</span>
-                  </li>
-                ))}
-              </ul>
-            </GlassCard>
-          </div>
-        </>
+        <PaymentsOverviewPanel overview={overview} onOpenPayouts={() => setTab("payouts")} />
       ) : null}
 
       {!isLoading && activeTab === "bookings" ? (
@@ -202,7 +450,9 @@ export default function PaymentsPage() {
                     : "border-admin-border text-admin-text-dim"
                 }`}
               >
-                {s || t("payments.filter.all")}
+                {s
+                  ? t(`payments.status.${s}` as "payments.status.paid")
+                  : t("payments.filter.all")}
               </button>
             ))}
           </div>
@@ -311,7 +561,7 @@ export default function PaymentsPage() {
       ) : null}
 
       {!isLoading && activeTab === "subscriptions" ? (
-        <GlassCard className="p-4 overflow-x-auto">
+        <AdminCard className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-admin-text-dim border-b border-admin-border">
@@ -344,7 +594,7 @@ export default function PaymentsPage() {
               ))}
             </tbody>
           </table>
-        </GlassCard>
+        </AdminCard>
       ) : null}
 
       {!isLoading && activeTab === "ambassadors" ? (
@@ -352,7 +602,7 @@ export default function PaymentsPage() {
       ) : null}
 
       {!isLoading && activeTab === "accruals" ? (
-        <GlassCard className="p-4 overflow-x-auto">
+        <AdminCard className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-admin-text-dim border-b border-admin-border">
@@ -396,7 +646,7 @@ export default function PaymentsPage() {
               })}
             </tbody>
           </table>
-        </GlassCard>
+        </AdminCard>
       ) : null}
 
       {!isLoading && activeTab === "compliance" ? (
@@ -618,7 +868,7 @@ function ComplianceTab() {
           disabled={downloading}
           className="self-start inline-flex rounded-xl px-4 py-2.5 text-sm font-semibold border border-admin-primary text-admin-primary hover:bg-admin-primary/10 disabled:opacity-50"
         >
-          {downloading ? t("earlyAccess.preparing") : t("payments.compliance.downloadCsv", { year })}
+          {downloading ? t("common.preparing") : t("payments.compliance.downloadCsv", { year })}
         </button>
       </GlassCard>
       <ReconcileCard />

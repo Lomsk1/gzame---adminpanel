@@ -10,6 +10,17 @@ export interface RecentAnswer {
   created_at: string;
 }
 
+export type CountryStatRow = {
+  _id: string;
+  count: number;
+};
+
+export type GeoSummary = {
+  known: number;
+  unknown: number;
+  countries: number;
+};
+
 export interface DashboardStats {
   vitalSigns: {
     _id: string | null;
@@ -24,9 +35,27 @@ export interface DashboardStats {
     value: number;
   }[];
   recentAnswers: RecentAnswer[];
+  snapshot?: {
+    totalUsers: number;
+    activeUsers: number;
+    blockedUsers: number;
+    subscribers: number;
+    specialists: number;
+    dau: number;
+    wau: number;
+    mau: number;
+    stickiness: number;
+  };
+  growthSeries?: { bucket: string; signups: number }[];
+  geo?: {
+    declared: CountryStatRow[];
+    ip: CountryStatRow[];
+    declaredSummary: GeoSummary;
+    ipSummary: GeoSummary;
+  };
+  subscriptionMix?: CountryStatRow[];
 }
 
-// This matches the actual Axios response wrapper
 export interface DashboardAPIResponse {
   status: "success";
   data: DashboardStats;
@@ -34,6 +63,6 @@ export interface DashboardAPIResponse {
 
 export interface PsychotypeBalance {
   subject: string;
-  primary: number; // Main psychotype count
-  secondary: number; // Sub-psychotype count
+  primary: number;
+  secondary: number;
 }

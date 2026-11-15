@@ -1,9 +1,9 @@
-import { useState, Suspense, useEffect, type ReactNode } from "react";
-import { Download } from "lucide-react";
+import { useState, Suspense, useEffect, useMemo, type ReactNode, type Dispatch, type SetStateAction } from "react";
+import { Ban, Download, ShieldOff, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useLoaderData, Await, Form, useSubmit, useNavigation, useLocation, useNavigate } from "react-router";
 import { UserDetailDrawer } from "../../components/drawers/user-detail-drawer";
-import { MetricCard, PsychotypeBadge } from "../../components/ui/psychotypeBadge";
+import { PsychotypeBadge } from "../../components/ui/psychotypeBadge";
 import { NeuralDistributionCard } from "../../components/cards/psychotipe";
 import { TopOperatorsCard } from "../../components/cards/top-operator";
 import { SignupIpClustersCard } from "../../components/cards/signup-ip-clusters";
@@ -28,7 +28,27 @@ import { useAdminT } from "../../store/locale/locale";
 import { displaySignupIp } from "../../helper/signup-ip";
 import { adminErrorMessage, downloadBlob } from "../../helper/admin-error";
 import { useStaffRole } from "../../features/auth/role-access";
-import { userDirectoryParams, type UserDirectoryFilters } from "../../features/stats/user.loaders";
+import {
+    userDirectoryHasActiveFilters,
+    userDirectoryParams,
+    type UserDirectoryFilters,
+} from "../../features/stats/user.loaders";
+import { countryToFlag, getCountryName } from "../../lib/countries";
+import { KpiSparkStrip } from "../../components/charts/kpi-spark-strip";
+import { SignupSeriesChart } from "../../components/charts/signup-series-chart";
+import { MixBarChart } from "../../components/charts/mix-bar-chart";
+import { GeoDirectoryFilter } from "../../components/geo/GeoDirectoryFilter";
+import { applyGeoCountryFilter } from "../../features/stats/geo-filter";
+import { MetricGlossary } from "../../components/admin/metric-glossary";
+import { PsychotypeByCountryCard } from "../../components/users/psychotype-by-country-card";
+import { formatDeltaPct, seriesDeltaPct } from "../../lib/kpi-delta";
+
+const SAVED_VIEWS: Array<{ id: string; params: Record<string, string> }> = [
+    { id: "unverified", params: { verified: "0", role: "user" } },
+    { id: "blocked", params: { status: "blocked", role: "user" } },
+    { id: "subscribers", params: { subscription: "subscribed", role: "user" } },
+    { id: "pending", params: { psychotype: "PENDING", role: "user" } },
+];
 
 const PSYCHOTYPES = ["STALKER", "WARRIOR", "SHAMAN", "ARCHITECT", "SPARK", "ANOMALY", "PENDING"];
 
@@ -75,6 +95,9 @@ export default function UsersPage() {
         filters: UserDirectoryFilters,
     };
     const [exporting, setExporting] = useState(false);
+    const [bulkBusy, setBulkBusy] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+    const [visibleRows, setVisibleRows] = useState<UsersDataType["data"]>([]);
     const staffRole = useStaffRole();
     const location = useLocation();
     const navigate = useNavigate();
@@ -83,7 +106,6 @@ export default function UsersPage() {
     const submit = useSubmit();
     const navigation = useNavigation();
 
-    // Open user profile from chat (e.g. "Open user's profile" on avatar)
     useEffect(() => {
         const openUserId = (location.state as { openUserId?: string })?.openUserId;
         if (!openUserId) return;
@@ -95,8 +117,10 @@ export default function UsersPage() {
             .catch(() => {});
     }, [location.state, location.pathname, navigate]);
 
-    // 1. Create a debounced submit function
-    // This function will only execute after 500ms of silence
+    useEffect(() => {
+        setSelectedIds(new Set());
+    }, [location.search]);
+
     const debouncedSubmit = useDebounceCallback((target: HTMLFormElement) => {
         const isFirstSearch = initialEmail === "" && !initialSignupIp;
         submit(target, { replace: !isFirstSearch });
@@ -120,6 +144,36 @@ export default function UsersPage() {
         p.delete("page");
     });
 
+    const filterByCountry = (country: string) => withParams((p) => {
+        applyGeoCountryFilter(p, "declared", country);
+    });
+
+    const clearCountryFilter = () => withParams((p) => {
+        p.delete("country");
+        p.delete("page");
+    });
+
+    const filterByIpCountry = (country: string) => withParams((p) => {
+        applyGeoCountryFilter(p, "ip", country);
+    });
+
+    const clearIpCountryFilter = () => withParams((p) => {
+        p.delete("signup_ip_country");
+        p.delete("page");
+    });
+
+    const drillPsychoCountry = (opts: {
+        mode: "declared" | "ip";
+        country: string;
+        psychotype?: string;
+    }) =>
+        withParams((p) => {
+            applyGeoCountryFilter(p, opts.mode, opts.country);
+            if (opts.psychotype) p.set("psychotype", opts.psychotype);
+            else p.delete("psychotype");
+            p.delete("page");
+        });
+
     const goToPage = (next: number) => withParams((p) => p.set("page", String(next)));
 
     const exportCsv = async () => {
@@ -137,9 +191,120 @@ export default function UsersPage() {
         }
     };
 
+    const exportSelected = () => {
+        const rows = visibleRows.filter((u) => selectedIds.has(u._id));
+        if (rows.length === 0) return;
+        const header = [
+            "id",
+            "email",
+            "nickname",
+            "status",
+            "role",
+            "psychotype",
+            "email_verified",
+            "subscribed",
+            "provider",
+            "country",
+            "signup_ip_country",
+            "signup_ip",
+            "streak",
+            "level",
+        ];
+        const lines = [
+            header.join(","),
+            ...rows.map((u) =>
+                [
+                    u._id,
+                    u.email,
+                    u.nickname,
+                    u.status,
+                    u.role ?? "",
+                    u.psychotype,
+                    u.email_activation ? "1" : "0",
+                    u.isSubscribed ? "1" : "0",
+                    u.subscriptionProvider ?? "",
+                    u.profile?.country ?? "",
+                    u.signup_ip_country ?? "",
+                    displaySignupIp(u.signup_ip) ?? "",
+                    u.currentStreakDays ?? "",
+                    u.currentLevel ?? "",
+                ]
+                    .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
+                    .join(","),
+            ),
+        ];
+        downloadBlob(
+            new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" }),
+            `gzame-users-selected-${new Date().toISOString().slice(0, 10)}.csv`,
+        );
+    };
+
+    const bulkStatus = async (action: "ban" | "unban") => {
+        if (staffRole !== "admin" || selectedIds.size === 0) return;
+        const reason =
+            action === "ban"
+                ? window.prompt(t("pages.users.bulk.banReason")) ?? ""
+                : t("pages.users.bulk.unbanReason");
+        if (action === "ban" && !reason.trim()) {
+            toast.error(t("pages.users.bulk.reasonRequired"));
+            return;
+        }
+        setBulkBusy(true);
+        try {
+            const res = await axiosAuth.patch<{
+                data?: { ok?: number; failed?: number };
+            }>("/api/v1/auth/users/bulk-status", {
+                ids: [...selectedIds],
+                action,
+                reason: reason.trim() || undefined,
+            });
+            const ok = res.data?.data?.ok ?? selectedIds.size;
+            const failed = res.data?.data?.failed ?? 0;
+            toast.success(
+                t("pages.users.bulk.done", { ok, failed }),
+            );
+            setSelectedIds(new Set());
+            navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+        } catch (err) {
+            toast.error(adminErrorMessage(err, t("pages.users.bulk.failed")));
+        } finally {
+            setBulkBusy(false);
+        }
+    };
+
+    const allVisibleSelected = useMemo(
+        () => visibleRows.length > 0 && visibleRows.every((u) => selectedIds.has(u._id)),
+        [visibleRows, selectedIds],
+    );
+
+    const toggleAllVisible = () => {
+        setSelectedIds((prev) => {
+            const next = new Set(prev);
+            if (allVisibleSelected) {
+                for (const u of visibleRows) next.delete(u._id);
+            } else {
+                for (const u of visibleRows) next.add(u._id);
+            }
+            return next;
+        });
+    };
+
+    const toggleOne = (id: string) => {
+        setSelectedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+        });
+    };
+
     return (
         <AdminPageShell className="space-y-6">
-            <AdminPageHeader title={t("pages.users.directory")} />
+            <AdminPageHeader
+                title={t("pages.users.directory")}
+                icon={<Users className="h-5 w-5" />}
+                actions={<MetricGlossary />}
+            />
 
             <Suspense fallback={<StatsLoadingSkeleton />}>
                 <Await resolve={userStatsData}>
@@ -155,28 +320,135 @@ export default function UsersPage() {
                             totalSubPsichotypeUsers: 0,
                         };
                         const growth = stats?.growth ?? { newToday: 0, newThisWeek: 0 };
+                        const spark = (stats?.signupSeries ?? []).map((s) => s.signups);
+                        const filtersActive = userDirectoryHasActiveFilters(filters);
                         return (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                <MetricCard label={t("pages.users.population")} value={totals.totalUsers ?? 0} subValue={`+${growth.newThisWeek ?? 0}`} variant="primary" />
-                                <MetricCard label={t("pages.users.active")} value={totals.activeUsers ?? 0} variant="primary" />
-                                <MetricCard label={t("pages.users.blocked")} value={totals.blockedUsers ?? 0} variant="error" />
-                                <MetricCard label={t("pages.users.avgIntel")} value={`L${totals.avgLevel ?? 0}`} variant="accent" />
-                                <MetricCard label={t("pages.users.onboarding")} value={`${stats?.onboardingCompletionRate ?? 0}%`} variant="warning" />
-                                <MetricCard label={t("pages.users.streak")} value={`${totals.avgStreak ?? 0}d`} variant="primary" />
-                                <MetricCard label={t("pages.users.subscribers")} value={totals.subscribers ?? 0} variant="accent" />
-                                <MetricCard label={t("pages.users.subRate")} value={`${stats?.subscriptionRate ?? 0}%`} variant="primary" />
+                            <div className="space-y-5">
+                                {filtersActive ? (
+                                    <p className="rounded-lg border border-admin-warning/30 bg-admin-warning/5 px-3 py-2 text-[11px] text-admin-warning">
+                                        {t("pages.users.statsGlobalNote")}
+                                    </p>
+                                ) : null}
+                                <KpiSparkStrip
+                                    items={[
+                                        {
+                                            key: "pop",
+                                            label: t("pages.users.population"),
+                                            value: (totals.totalUsers ?? 0).toLocaleString(),
+                                            hint: `+${growth.newThisWeek ?? 0}`,
+                                            delta: formatDeltaPct(seriesDeltaPct(spark, 7)),
+                                            spark,
+                                            accent: "#1E6B59",
+                                        },
+                                        {
+                                            key: "active",
+                                            label: t("pages.users.active"),
+                                            value: (totals.activeUsers ?? 0).toLocaleString(),
+                                            accent: "#37A169",
+                                        },
+                                        {
+                                            key: "blocked",
+                                            label: t("pages.users.blocked"),
+                                            value: (totals.blockedUsers ?? 0).toLocaleString(),
+                                            accent: "#E53E3E",
+                                        },
+                                        {
+                                            key: "intel",
+                                            label: t("pages.users.avgIntel"),
+                                            value: `L${totals.avgLevel ?? 0}`,
+                                            hint: t("pages.users.avgStreakHint", {
+                                                n: totals.avgStreak ?? 0,
+                                            }),
+                                            accent: "#805AD5",
+                                        },
+                                        {
+                                            key: "onboarding",
+                                            label: t("pages.users.onboarding"),
+                                            value: `${stats?.onboardingCompletionRate ?? 0}%`,
+                                            accent: "#D69E2E",
+                                        },
+                                        {
+                                            key: "subs",
+                                            label: t("pages.users.subscribers"),
+                                            value: (totals.subscribers ?? 0).toLocaleString(),
+                                            hint: `${stats?.subscriptionRate ?? 0}%`,
+                                            accent: "#2B6CB0",
+                                        },
+                                    ]}
+                                />
+
+                                <div className="relative z-0 grid grid-cols-12 items-start gap-4">
+                                    <div className="col-span-12 min-w-0 space-y-4 lg:col-span-8">
+                                        <SignupSeriesChart
+                                            title={t("pages.users.charts.signups30d")}
+                                            series={stats?.signupSeries ?? []}
+                                            height={200}
+                                        />
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <MixBarChart
+                                                title={t("pages.users.charts.psychotype")}
+                                                rows={(stats?.psychotypeDistribution ?? []).map((r) => ({
+                                                    _id: String(r._id),
+                                                    count: r.count,
+                                                }))}
+                                                height={160}
+                                            />
+                                            <MixBarChart
+                                                title={t("pages.users.charts.providers")}
+                                                rows={stats?.subscriptionProviderMix ?? []}
+                                                height={160}
+                                                labelMap={{
+                                                    free: t("pages.users.filter.free"),
+                                                    stripe: t("users.sub.provider.stripe"),
+                                                    apple: t("users.sub.provider.apple"),
+                                                    revenuecat: t("users.sub.provider.revenuecat"),
+                                                    admin: t("users.sub.provider.admin"),
+                                                    unknown: t("common.unknown"),
+                                                }}
+                                            />
+                                        </div>
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <MixBarChart
+                                                title={t("pages.users.charts.statusMix")}
+                                                rows={stats?.statusMix ?? []}
+                                                height={140}
+                                            />
+                                            <MixBarChart
+                                                title={t("pages.users.charts.roleMix")}
+                                                rows={stats?.roleMix ?? []}
+                                                height={140}
+                                            />
+                                        </div>
+                                        <PsychotypeByCountryCard onDrill={drillPsychoCountry} />
+                                    </div>
+                                    <div className="col-span-12 min-w-0 lg:col-span-4">
+                                        <GeoDirectoryFilter
+                                            declared={stats?.countryDistribution ?? []}
+                                            ip={stats?.ipCountryDistribution ?? []}
+                                            totalUsers={totals.totalUsers ?? 0}
+                                            activeCountry={filters.country}
+                                            activeIpCountry={filters.signupIpCountry}
+                                            onSelectCountry={filterByCountry}
+                                            onSelectIpCountry={filterByIpCountry}
+                                        />
+                                    </div>
+                                </div>
                             </div>
                         );
                     }}
                 </Await>
             </Suspense>
 
-            <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-                <div className="xl:col-span-8 space-y-4">
-                    <AdminCard padding="none" className="overflow-hidden">
+            <div className="relative z-10 grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+                <div className="space-y-4 xl:col-span-8">
+                    <AdminCard padding="none" className="relative z-10 overflow-hidden">
                         <AdminToolbar
                             className="rounded-none border-x-0 border-t-0"
-                            left={<h2 className="text-sm font-semibold text-admin-text">{t("pages.users.directory")}</h2>}
+                            left={
+                                <h2 className="text-sm font-semibold text-admin-text">
+                                    {t("pages.users.tableUsers")}
+                                </h2>
+                            }
                             right={
                                 staffRole === "admin" ? (
                                     <button
@@ -192,13 +464,74 @@ export default function UsersPage() {
                             }
                         >{null}</AdminToolbar>
 
+                        {staffRole === "admin" && selectedIds.size > 0 ? (
+                            <div className="flex flex-wrap items-center gap-2 border-b border-admin-border/60 bg-admin-elevated/40 px-4 py-2">
+                                <span className="text-[11px] font-semibold text-admin-text">
+                                    {t("pages.users.bulk.selected", { count: selectedIds.size })}
+                                </span>
+                                <button
+                                    type="button"
+                                    disabled={bulkBusy}
+                                    onClick={() => void bulkStatus("ban")}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-admin-error/40 bg-admin-error/10 px-2.5 py-1.5 text-[11px] font-semibold text-admin-error disabled:opacity-50"
+                                >
+                                    <Ban className="h-3.5 w-3.5" />
+                                    {t("pages.users.bulk.block")}
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={bulkBusy}
+                                    onClick={() => void bulkStatus("unban")}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-admin-border px-2.5 py-1.5 text-[11px] font-semibold text-admin-text disabled:opacity-50"
+                                >
+                                    <ShieldOff className="h-3.5 w-3.5" />
+                                    {t("pages.users.bulk.unblock")}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={exportSelected}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-admin-border px-2.5 py-1.5 text-[11px] font-semibold text-admin-text"
+                                >
+                                    <Download className="h-3.5 w-3.5" />
+                                    {t("pages.users.bulk.exportSelected")}
+                                </button>
+                            </div>
+                        ) : null}
+
+                        <div className="flex flex-wrap gap-1.5 border-b border-admin-border/40 px-4 py-2">
+                            <span className="mr-1 self-center text-[10px] font-semibold uppercase tracking-wide text-admin-text-muted">
+                                {t("pages.users.savedViews")}
+                            </span>
+                            {SAVED_VIEWS.map((view) => (
+                                <button
+                                    key={view.id}
+                                    type="button"
+                                    onClick={() =>
+                                        navigate({
+                                            pathname: location.pathname,
+                                            search: new URLSearchParams(view.params).toString(),
+                                        })
+                                    }
+                                    className="rounded-md border border-admin-border bg-admin-elevated px-2 py-1 text-[10px] font-semibold text-admin-text-dim transition hover:border-admin-primary/40 hover:text-admin-text"
+                                >
+                                    {t(`pages.users.view.${view.id}` as "pages.users.view.unverified")}
+                                </button>
+                            ))}
+                        </div>
                         <Form
+                            key={location.search}
                             method="get"
                             onChange={(e) => debouncedSubmit(e.currentTarget)}
                             className="flex flex-wrap items-center gap-2 border-b border-admin-border/60 px-4 py-3"
                         >
                             {initialSignupIp ? (
                                 <input type="hidden" name="signup_ip" value={initialSignupIp} />
+                            ) : null}
+                            {filters.country ? (
+                                <input type="hidden" name="country" value={filters.country} />
+                            ) : null}
+                            {filters.signupIpCountry ? (
+                                <input type="hidden" name="signup_ip_country" value={filters.signupIpCountry} />
                             ) : null}
                             <div className="relative">
                                 <input
@@ -242,6 +575,11 @@ export default function UsersPage() {
                                 <option value="apple">{t("users.sub.provider.apple")}</option>
                                 <option value="revenuecat">{t("users.sub.provider.revenuecat")}</option>
                             </FilterSelect>
+                            <FilterSelect name="verified" value={filters.verified} label={t("pages.users.filter.verified")}>
+                                <option value="">{t("pages.users.filter.anyVerified")}</option>
+                                <option value="1">{t("pages.users.filter.verifiedYes")}</option>
+                                <option value="0">{t("pages.users.filter.verifiedNo")}</option>
+                            </FilterSelect>
                             <FilterSelect name="sort" value={filters.sort} label={t("pages.users.filter.sort")}>
                                 <option value="newest">{t("pages.users.sort.newest")}</option>
                                 <option value="oldest">{t("pages.users.sort.oldest")}</option>
@@ -264,6 +602,38 @@ export default function UsersPage() {
                                 </button>
                             </div>
                         ) : null}
+                        {filters.country ? (
+                            <div className="flex items-center justify-between gap-3 border-b border-admin-primary/20 bg-admin-primary/5 px-4 py-2">
+                                <p className="text-[11px] text-admin-primary">
+                                    {t("pages.users.countryFilterBanner", {
+                                        country: `${countryToFlag(filters.country)} ${getCountryName(filters.country)}`,
+                                    })}
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={clearCountryFilter}
+                                    className="text-[11px] font-semibold text-admin-primary hover:underline"
+                                >
+                                    {t("pages.users.countryFilterClear")}
+                                </button>
+                            </div>
+                        ) : null}
+                        {filters.signupIpCountry ? (
+                            <div className="flex items-center justify-between gap-3 border-b border-admin-warning/20 bg-admin-warning/5 px-4 py-2">
+                                <p className="text-[11px] text-admin-warning">
+                                    {t("pages.users.ipCountryFilterBanner", {
+                                        country: `${countryToFlag(filters.signupIpCountry)} ${getCountryName(filters.signupIpCountry)}`,
+                                    })}
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={clearIpCountryFilter}
+                                    className="text-[11px] font-semibold text-admin-primary hover:underline"
+                                >
+                                    {t("pages.users.ipCountryFilterClear")}
+                                </button>
+                            </div>
+                        ) : null}
 
                         <Suspense fallback={<TableLoadingSkeleton />}>
                             <Await resolve={usersData} key={location.search}>
@@ -272,15 +642,40 @@ export default function UsersPage() {
                                     const total = resolvedUsers?.total ?? rows.length;
                                     const pages = resolvedUsers?.pages ?? 1;
                                     const page = resolvedUsers?.page ?? filters.page;
+                                    const colSpan = staffRole === "admin" ? 12 : 11;
+                                    const pageVerified = rows.filter((u) => u.email_activation).length;
+                                    const pageSubs = rows.filter((u) => u.isSubscribed).length;
                                     return (
                                     <>
-                                    <AdminTable className="max-h-175 rounded-none border-x-0 border-b-0">
+                                    <SyncVisibleRows rows={rows} setVisibleRows={setVisibleRows} />
+                                    {userDirectoryHasActiveFilters(filters) ? (
+                                        <div className="flex flex-wrap gap-3 border-b border-admin-border/50 bg-admin-elevated/30 px-4 py-2 text-[11px] text-admin-text-dim">
+                                            <span>{t("pages.users.filteredSnapshot", { total: total.toLocaleString() })}</span>
+                                            <span>{t("pages.users.pageVerified", { n: pageVerified, of: rows.length })}</span>
+                                            <span>{t("pages.users.pageSubs", { n: pageSubs, of: rows.length })}</span>
+                                        </div>
+                                    ) : null}
+                                    <AdminTable className="max-h-175 overflow-y-auto rounded-none border-x-0 border-b-0">
                                             <AdminTableHead>
                                                 <tr>
+                                                    {staffRole === "admin" ? (
+                                                        <AdminTh className="w-10">
+                                                            <input
+                                                                type="checkbox"
+                                                                aria-label={t("pages.users.bulk.selectAll")}
+                                                                checked={allVisibleSelected}
+                                                                onChange={toggleAllVisible}
+                                                            />
+                                                        </AdminTh>
+                                                    ) : null}
                                                     <AdminTh>{t("pages.users.tableUsers")}</AdminTh>
                                                     <AdminTh>{t("pages.users.tablePsychotype")}</AdminTh>
                                                     <AdminTh>{t("pages.users.tableStatus")}</AdminTh>
+                                                    <AdminTh>{t("pages.users.tableVerified")}</AdminTh>
+                                                    <AdminTh>{t("pages.users.tableSub")}</AdminTh>
                                                     <AdminTh>{t("pages.users.tableCreated")}</AdminTh>
+                                                    <AdminTh>{t("pages.users.tableCountry")}</AdminTh>
+                                                    <AdminTh>{t("pages.users.tableIpCountry")}</AdminTh>
                                                     <AdminTh>{t("pages.users.tableIp")}</AdminTh>
                                                     <AdminTh>{t("pages.users.tableStreak")}</AdminTh>
                                                     <AdminTh className="text-right">{t("pages.users.tableOps")}</AdminTh>
@@ -289,7 +684,7 @@ export default function UsersPage() {
                                             <AdminTableBody>
                                                 {rows.length === 0 ? (
                                                     <tr>
-                                                        <td colSpan={7} className="px-4 py-12 text-center text-sm text-admin-text-dim">
+                                                        <td colSpan={colSpan} className="px-4 py-12 text-center text-sm text-admin-text-dim">
                                                             {t("common.noResults")}
                                                         </td>
                                                     </tr>
@@ -299,6 +694,16 @@ export default function UsersPage() {
                                                         onClick={() => setSelectedUser(user)}
                                                         className="group cursor-pointer"
                                                     >
+                                                        {staffRole === "admin" ? (
+                                                            <AdminTd onClick={(e) => e.stopPropagation()}>
+                                                                <input
+                                                                    type="checkbox"
+                                                                    aria-label={t("pages.users.bulk.selectRow")}
+                                                                    checked={selectedIds.has(user._id)}
+                                                                    onChange={() => toggleOne(user._id)}
+                                                                />
+                                                            </AdminTd>
+                                                        ) : null}
                                                         <AdminTd>
                                                             <div className="flex items-center gap-3">
                                                                 <span className="flex h-7 min-w-7 items-center justify-center rounded-md border border-admin-primary/25 bg-admin-primary/10 text-[13px] font-semibold text-admin-primary">
@@ -313,12 +718,76 @@ export default function UsersPage() {
                                                         <AdminTd><PsychotypeBadge type={user.psychotype} /></AdminTd>
                                                         <AdminTd><StatusBadge status={user.status} /></AdminTd>
                                                         <AdminTd>
+                                                            <AdminBadge tone={user.email_activation ? "success" : "warning"}>
+                                                                {user.email_activation
+                                                                    ? t("pages.users.verifiedYes")
+                                                                    : t("pages.users.verifiedNo")}
+                                                            </AdminBadge>
+                                                        </AdminTd>
+                                                        <AdminTd>
+                                                            <span className="text-[11px] text-admin-text-dim">
+                                                                {user.isSubscribed
+                                                                    ? (user.subscriptionProvider ?? "sub")
+                                                                    : t("pages.users.filter.free")}
+                                                            </span>
+                                                        </AdminTd>
+                                                        <AdminTd>
                                                             <span
                                                                 className="font-mono text-[11px] text-admin-text-dim"
                                                                 title={user.created_at ? new Date(user.created_at).toLocaleString() : undefined}
                                                             >
                                                                 {formatCreatedAt(user.created_at)}
                                                             </span>
+                                                        </AdminTd>
+                                                        <AdminTd>
+                                                            {(() => {
+                                                                const code = user.profile?.country?.trim().toUpperCase();
+                                                                if (!code || code.length !== 2) {
+                                                                    return (
+                                                                        <span className="text-[11px] text-admin-text-dim">
+                                                                            {t("pages.users.countryUnknown")}
+                                                                        </span>
+                                                                    );
+                                                                }
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="text-[11px] text-admin-primary hover:underline"
+                                                                        title={getCountryName(code)}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            filterByCountry(code);
+                                                                        }}
+                                                                    >
+                                                                        {countryToFlag(code)} {code}
+                                                                    </button>
+                                                                );
+                                                            })()}
+                                                        </AdminTd>
+                                                        <AdminTd>
+                                                            {(() => {
+                                                                const code = user.signup_ip_country?.trim().toUpperCase();
+                                                                if (!code || code.length !== 2) {
+                                                                    return (
+                                                                        <span className="text-[11px] text-admin-text-dim">
+                                                                            {t("pages.users.countryUnknown")}
+                                                                        </span>
+                                                                    );
+                                                                }
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        className="text-[11px] text-admin-warning hover:underline"
+                                                                        title={getCountryName(code)}
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            filterByIpCountry(code);
+                                                                        }}
+                                                                    >
+                                                                        {countryToFlag(code)} {code}
+                                                                    </button>
+                                                                );
+                                                            })()}
                                                         </AdminTd>
                                                         <AdminTd>
                                                             {(() => {
@@ -408,14 +877,26 @@ export default function UsersPage() {
                     user={selectedUser}
                     onClose={() => setSelectedUser(null)}
                     onFilterByIp={filterByIp}
+                    onFilterByCountry={filterByCountry}
+                    onFilterByIpCountry={filterByIpCountry}
                 />
             )}
         </AdminPageShell>
     );
 }
 
-/** * SUB-COMPONENTS 
- */
+function SyncVisibleRows({
+    rows,
+    setVisibleRows,
+}: {
+    rows: UsersDataType["data"];
+    setVisibleRows: Dispatch<SetStateAction<UsersDataType["data"]>>;
+}) {
+    useEffect(() => {
+        setVisibleRows(rows);
+    }, [rows, setVisibleRows]);
+    return null;
+}
 
 const StatusBadge = ({ status }: { status: string }) => {
     const { t } = useAdminT();
@@ -436,9 +917,9 @@ const StatusBadge = ({ status }: { status: string }) => {
 };
 
 const StatsLoadingSkeleton = () => (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {[...Array(8)].map((_, i) => (
-            <div key={i} className="h-20 animate-pulse bg-admin-panel/20 rounded-xl border border-admin-border/30" />
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {[...Array(6)].map((_, i) => (
+            <div key={i} className="h-20 animate-pulse rounded-xl border border-admin-border/30 bg-admin-panel/20" />
         ))}
     </div>
 );

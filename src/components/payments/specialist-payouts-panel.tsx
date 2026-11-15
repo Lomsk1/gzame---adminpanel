@@ -458,7 +458,7 @@ export function SpecialistPayoutsPanel({ onChanged }: Props) {
               disabled={csvBusy}
               className="rounded-lg px-3 py-1.5 text-xs font-semibold border border-admin-primary/40 text-admin-primary hover:bg-admin-primary/10 disabled:opacity-50"
             >
-              {csvBusy ? t("earlyAccess.preparing") : t("payments.payouts.exportCsv")}
+              {csvBusy ? t("common.preparing") : t("payments.payouts.exportCsv")}
             </button>
           </div>
         </div>

@@ -188,7 +188,9 @@ export function CourseOrdersPanel() {
               status === s ? "border-admin-primary text-admin-primary" : "border-admin-border text-admin-text-dim"
             }`}
           >
-            {s || t("payments.filter.all")}
+            {s
+              ? t(`payments.status.${s}` as "payments.status.paid")
+              : t("payments.filter.all")}
             {s && data?.byStatus?.[s] ? <span className="ml-1 font-mono opacity-70">{data.byStatus[s]}</span> : null}
           </button>
         ))}

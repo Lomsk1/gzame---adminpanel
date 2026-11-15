@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import axiosAuth from "../../helper/axios";
+import { adminErrorMessage } from "../../helper/admin-error";
 import { StatCard } from "../../components/stats/stat-card";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { AdminPageHeader, AdminPageShell, ADMIN_PANEL_CLASS } from "../../components/admin";
@@ -26,6 +27,7 @@ import { ReportResolutionBanner } from "../../components/reports/report-resoluti
 import {
   formatReportEur,
   isReportActionable,
+  reportCurrency,
   reportTotalCents,
 } from "../../components/reports/report-utils";
 import type { reportsPageLoader, ReportListItem } from "../../features/reports/reports.loaders";
@@ -43,8 +45,19 @@ type PendingConfirm =
 
 export default function ReportsPage() {
   const { t } = useAdminT();
-  const { queue, search, page, total, limit, overview, reports, selectedId, detail } =
-    useLoaderData() as Awaited<ReturnType<typeof reportsPageLoader>>;
+  const {
+    queue,
+    search,
+    page,
+    total,
+    limit,
+    overview,
+    reports,
+    selectedId,
+    detail,
+    detailMissing,
+    loadError,
+  } = useLoaderData() as Awaited<ReturnType<typeof reportsPageLoader>>;
   const [searchParams, setSearchParams] = useSearchParams();
   const revalidator = useRevalidator();
 
@@ -60,8 +73,10 @@ export default function ReportsPage() {
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm>(null);
 
   const booking = detail?.booking;
-  const deviRec = detail?.deviPack?.devi_recommendation as
-    | { action?: string; rationale?: string }
+  const currency = booking ? reportCurrency(booking) : "EUR";
+  const deviPack = detail?.deviPack;
+  const deviRec = deviPack?.devi_recommendation as
+    | { action?: string; rationale?: string; confidence?: number; risks?: string[] }
     | undefined;
 
   useEffect(() => {
@@ -120,9 +135,7 @@ export default function ReportsPage() {
         setPendingConfirm(null);
         revalidator.revalidate();
       } catch (e) {
-        const msg =
-          e instanceof Error ? e.message : t("reports.errAction");
-        toast.error(msg);
+        toast.error(adminErrorMessage(e, t("reports.errAction")));
       } finally {
         setBusy(null);
       }
@@ -136,6 +149,7 @@ export default function ReportsPage() {
       notifyParties,
       sendEmail,
       revalidator,
+      t,
     ],
   );
 
@@ -154,22 +168,23 @@ export default function ReportsPage() {
       setPendingConfirm(null);
       revalidator.revalidate();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t("reports.errGeneric"));
+      toast.error(adminErrorMessage(e, t("reports.errGeneric")));
     } finally {
       setBusy(null);
     }
   };
 
   const saveNotes = async () => {
-    if (!selectedId || !adminNotes.trim()) return;
+    if (!selectedId) return;
     setBusy("notes");
     try {
       await axiosAuth.patch(`/api/v1/stats/reports/${selectedId}/notes`, {
         adminNotes: adminNotes.trim(),
       });
       toast.success(t("reports.notesSaved"));
+      revalidator.revalidate();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t("reports.errGeneric"));
+      toast.error(adminErrorMessage(e, t("reports.errGeneric")));
     } finally {
       setBusy(null);
     }
@@ -177,7 +192,7 @@ export default function ReportsPage() {
 
   const confirmCopy = useMemo(() => {
     if (!pendingConfirm || !booking) return null;
-    const total = formatReportEur(reportTotalCents(booking));
+    const total = formatReportEur(reportTotalCents(booking), currency);
     const service = booking.service_snapshot?.title ?? t("reports.consultationFallback");
 
     if (pendingConfirm.type === "info") {
@@ -201,7 +216,7 @@ export default function ReportsPage() {
       };
     }
     if (action === "refund_partial") {
-      const partial = formatReportEur(Math.round(Number.parseFloat(partialEur) * 100));
+      const partial = formatReportEur(Math.round(Number.parseFloat(partialEur) * 100), currency);
       return {
         title: t("reports.confirm.partialTitle"),
         message: t("reports.confirm.partialMessage", { partial, service }),
@@ -217,7 +232,7 @@ export default function ReportsPage() {
       variant: "success" as const,
       onConfirm: () => runResolve("release_specialist"),
     };
-  }, [pendingConfirm, booking, partialEur, runResolve, t]);
+  }, [pendingConfirm, booking, partialEur, runResolve, t, currency]);
 
   return (
     <AdminPageShell>
@@ -240,6 +255,21 @@ export default function ReportsPage() {
           </button>
         }
       />
+
+      {loadError ? (
+        <div className="rounded-xl border border-admin-error/40 bg-admin-error/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-admin-error">
+            {t("reports.loadError")}: {loadError}
+          </p>
+          <button
+            type="button"
+            onClick={() => revalidator.revalidate()}
+            className="rounded-lg border border-admin-error/40 px-3 py-1.5 text-xs font-bold text-admin-error hover:bg-admin-error/10"
+          >
+            {t("reports.retry")}
+          </button>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 admin-fade-up" style={{ animationDelay: "80ms" }}>
         <StatCard title={t("reports.stats.open")} value={String(overview.open)} color="bg-amber-500" />
@@ -295,7 +325,17 @@ export default function ReportsPage() {
 
           <div className="flex-1 overflow-y-auto divide-y divide-admin-border/30">
             {reports.length === 0 ? (
-              <p className="p-8 text-sm text-admin-text-dim text-center">{t("reports.emptyQueue")}</p>
+              <div className="p-8 text-center space-y-3">
+                <p className="text-sm text-admin-text-dim">{t("reports.emptyQueue")}</p>
+                <button
+                  type="button"
+                  onClick={() => revalidator.revalidate()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-admin-border px-3 py-1.5 text-xs font-semibold text-admin-text-dim hover:text-admin-text"
+                >
+                  <RefreshCw size={12} />
+                  {t("reports.emptyQueueCta")}
+                </button>
+              </div>
             ) : (
               reports.map((r) => (
                 <ReportQueueRow
@@ -343,9 +383,27 @@ export default function ReportsPage() {
 
         <main className={`${ADMIN_PANEL_CLASS} p-5 md:p-6 overflow-y-auto space-y-5`}>
           {!booking ? (
-            <div className="h-full min-h-[420px] flex flex-col items-center justify-center text-admin-text-dim gap-3">
+            <div className="h-full min-h-[420px] flex flex-col items-center justify-center text-admin-text-dim gap-3 text-center px-6">
               <MessageSquareWarning size={44} className="opacity-35" />
-              <p className="text-sm">{t("reports.selectReport")}</p>
+              {detailMissing ? (
+                <>
+                  <p className="text-sm font-semibold text-admin-text">{t("reports.notFound")}</p>
+                  <p className="text-xs text-admin-text-dim max-w-sm">{t("reports.notFoundHint")}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const p = new URLSearchParams(searchParams);
+                      p.delete("id");
+                      setSearchParams(p);
+                    }}
+                    className="mt-1 rounded-lg border border-admin-border px-3 py-1.5 text-xs font-semibold hover:text-admin-text"
+                  >
+                    {t("reports.emptyQueueCta")}
+                  </button>
+                </>
+              ) : (
+                <p className="text-sm">{t("reports.selectReport")}</p>
+              )}
             </div>
           ) : (
             <>
@@ -390,18 +448,45 @@ export default function ReportsPage() {
 
               <ConversationSection booking={booking} />
 
-              {deviRec ? (
-              <section className="rounded-2xl border border-admin-info/25 bg-admin-info/5 p-4">
+              {deviPack ? (
+                <section className="rounded-2xl border border-admin-info/25 bg-admin-info/5 p-4 space-y-2">
                   <h3 className="text-xs font-bold uppercase text-admin-info flex items-center gap-2">
                     <Shield size={14} />
                     {t("reports.deviRecommendation")}
                   </h3>
-                  <p className="text-sm font-semibold text-admin-text mt-2 capitalize">
-                    {deviRec.action ?? "review"}
-                  </p>
-                  {deviRec.rationale ? (
-                    <p className="text-xs text-admin-text-dim mt-1 leading-relaxed">{deviRec.rationale}</p>
-                  ) : null}
+                  {deviRec ? (
+                    <>
+                      <p className="text-sm font-semibold text-admin-text capitalize">
+                        {deviRec.action ?? "review"}
+                        {typeof deviRec.confidence === "number"
+                          ? ` · ${Math.round(deviRec.confidence * 100)}%`
+                          : ""}
+                      </p>
+                      {deviRec.rationale ? (
+                        <p className="text-xs text-admin-text-dim leading-relaxed">{deviRec.rationale}</p>
+                      ) : null}
+                      {deviRec.risks?.length ? (
+                        <ul className="list-disc pl-4 text-xs text-admin-text-dim space-y-0.5">
+                          {deviRec.risks.map((r) => (
+                            <li key={r}>{r}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="text-xs text-admin-text-dim">{t("reports.deviPack")}</p>
+                  )}
+                  {Object.entries(deviPack)
+                    .filter(([k]) => k !== "devi_recommendation")
+                    .slice(0, 6)
+                    .map(([k, v]) => (
+                      <p key={k} className="text-[11px] text-admin-text-dim">
+                        <span className="font-semibold text-admin-text">{k}:</span>{" "}
+                        {typeof v === "string" || typeof v === "number" || typeof v === "boolean"
+                          ? String(v)
+                          : JSON.stringify(v)}
+                      </p>
+                    ))}
                 </section>
               ) : null}
 
@@ -415,14 +500,43 @@ export default function ReportsPage() {
                   placeholder={t("reports.notesPlaceholder")}
                   className="w-full rounded-xl border border-admin-border bg-admin-bg/80 px-3 py-2.5 text-sm text-admin-text resize-y focus:outline-none focus:ring-2 focus:ring-admin-primary/20"
                 />
-                <button
-                  type="button"
-                  disabled={busy === "notes" || !adminNotes.trim()}
-                  onClick={saveNotes}
-                  className="text-xs font-bold text-admin-primary hover:underline disabled:opacity-50"
-                >
-                  {busy === "notes" ? t("reports.savingNotes") : t("reports.saveNotes")}
-                </button>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    disabled={busy === "notes"}
+                    onClick={saveNotes}
+                    className="text-xs font-bold text-admin-primary hover:underline disabled:opacity-50"
+                  >
+                    {busy === "notes" ? t("reports.savingNotes") : t("reports.saveNotes")}
+                  </button>
+                  {adminNotes.trim() ? (
+                    <button
+                      type="button"
+                      disabled={busy === "notes"}
+                      onClick={() => {
+                        setAdminNotes("");
+                        void (async () => {
+                          if (!selectedId) return;
+                          setBusy("notes");
+                          try {
+                            await axiosAuth.patch(`/api/v1/stats/reports/${selectedId}/notes`, {
+                              adminNotes: "",
+                            });
+                            toast.success(t("reports.notesSaved"));
+                            revalidator.revalidate();
+                          } catch (e) {
+                            toast.error(adminErrorMessage(e, t("reports.errGeneric")));
+                          } finally {
+                            setBusy(null);
+                          }
+                        })();
+                      }}
+                      className="text-xs font-bold text-admin-text-dim hover:text-admin-error disabled:opacity-50"
+                    >
+                      {t("reports.clearNotes")}
+                    </button>
+                  ) : null}
+                </div>
               </section>
 
               {actionable ? (
@@ -490,7 +604,7 @@ function ReportDetailHeader({
         <h2 className="text-xl font-bold text-admin-text mt-1">{booking.service_snapshot?.title}</h2>
         <p className="text-sm text-admin-text-dim mt-1">
           {booking.scheduled_at ? format(new Date(booking.scheduled_at), "PPp") : "—"} ·{" "}
-          {formatReportEur(reportTotalCents(booking))}
+          {formatReportEur(reportTotalCents(booking), reportCurrency(booking))}
         </p>
       </div>
       <StatusBadge booking={booking} actionable={actionable} />

@@ -12,8 +12,7 @@ import {
   Webhook,
 } from "lucide-react";
 import { toast } from "sonner";
-import { GlassCard } from "../../components/cards/card-glass";
-import { AdminBadge, AdminButton, AdminPageHeader, AdminPageShell } from "../../components/admin";
+import { AdminBadge, AdminButton, AdminCard, AdminPageHeader, AdminPageShell } from "../../components/admin";
 import { ReasonDialog, type ReasonDialogValues } from "../../components/ui/reason-dialog";
 import { formatPrice } from "../../components/specialists/constants";
 import axiosAuth from "../../helper/axios";
@@ -136,16 +135,18 @@ export default function OpsInboxPage() {
   const [busy, setBusy] = useState(false);
   const [reconcileRunning, setReconcileRunning] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (opts?: { silent?: boolean }) => {
+    if (!opts?.silent) setLoading(true);
     setError(null);
     try {
       const res = await axiosAuth.get<{ data: InboxData }>("/api/v1/stats/ops/inbox");
       setData(res.data.data);
     } catch (err) {
-      setError(adminErrorMessage(err, t("ops.loadFailed")));
+      const msg = adminErrorMessage(err, t("ops.loadFailed"));
+      setError(msg);
+      toast.error(t("ops.refreshFailed"), { description: msg });
     } finally {
-      setLoading(false);
+      if (!opts?.silent) setLoading(false);
     }
   }, [t]);
 
@@ -166,9 +167,11 @@ export default function OpsInboxPage() {
   const firstBusy = (Object.keys(sectionCounts) as Section[]).find((s) => sectionCounts[s] > 0) ?? "payouts";
   const active = section ?? firstBusy;
   const totalOpen = Object.values(sectionCounts).reduce((a, b) => a + b, 0);
+  const allClear = Boolean(data) && totalOpen === 0;
+  const actionsDisabled = loading || busy || reconcileRunning;
 
   const confirm = async (values: ReasonDialogValues) => {
-    if (!pending) return;
+    if (!pending || actionsDisabled) return;
     setBusy(true);
     try {
       const body: Record<string, unknown> = { action: pending.action };
@@ -203,7 +206,10 @@ export default function OpsInboxPage() {
     }
   };
 
-  const ask = (next: PendingAction) => setPending(next);
+  const ask = (next: PendingAction) => {
+    if (actionsDisabled) return;
+    setPending(next);
+  };
 
   const payoutActions = (url: string, status?: string) => (
     <div className="flex flex-wrap justify-end gap-1.5">
@@ -211,6 +217,7 @@ export default function OpsInboxPage() {
         <>
           <AdminButton
             size="sm"
+            disabled={actionsDisabled}
             onClick={() =>
               ask({ url, action: "retry_now", title: t("ops.payout.retryNowTitle"), message: t("ops.payout.retryNowDesc"), confirmLabel: t("ops.payout.retryNow"), variant: "primary" })
             }
@@ -220,6 +227,7 @@ export default function OpsInboxPage() {
           <AdminButton
             size="sm"
             variant="secondary"
+            disabled={actionsDisabled}
             onClick={() =>
               ask({ url, action: "retry", title: t("ops.payout.requeueTitle"), message: t("ops.payout.requeueDesc"), confirmLabel: t("ops.payout.requeue"), variant: "primary" })
             }
@@ -231,6 +239,7 @@ export default function OpsInboxPage() {
       <AdminButton
         size="sm"
         variant="secondary"
+        disabled={actionsDisabled}
         onClick={() =>
           ask({
             url,
@@ -252,13 +261,18 @@ export default function OpsInboxPage() {
     <AdminPageShell className="space-y-6">
       <AdminPageHeader
         title={t("ops.title")}
-        description={t("ops.subtitle")}
+        description={
+          data?.generatedAt
+            ? `${t("ops.subtitle")} · ${t("ops.asOf", { when: ago(data.generatedAt) })}`
+            : t("ops.subtitle")
+        }
         icon={<Inbox className="h-5 w-5" />}
         actions={
           <button
             type="button"
+            disabled={loading}
             onClick={() => void load()}
-            className="flex cursor-pointer items-center gap-2 rounded-xl border border-admin-border bg-admin-card px-3 py-2 text-xs font-semibold text-admin-text-dim transition-colors hover:text-admin-text"
+            className="flex cursor-pointer items-center gap-2 rounded-xl border border-admin-border bg-admin-card px-3 py-2 text-xs font-semibold text-admin-text-dim transition-colors hover:text-admin-text disabled:opacity-50"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             {t("audit.refresh")}
@@ -311,16 +325,20 @@ export default function OpsInboxPage() {
         </div>
       ) : null}
 
-      {data && totalOpen === 0 && active !== "reconcile" ? (
-        <GlassCard className="flex flex-col items-center gap-2 py-12 text-center">
+      {allClear ? (
+        <AdminCard className="flex flex-col items-center gap-2 py-12 text-center">
           <CheckCircle2 className="h-8 w-8 text-admin-success" />
           <p className="text-sm font-semibold text-admin-text">{t("ops.allClear")}</p>
           <p className="text-xs text-admin-text-dim">{t("ops.allClearHint")}</p>
-        </GlassCard>
+        </AdminCard>
+      ) : null}
+
+      {data && !allClear && active === "payouts" && sectionCounts.payouts === 0 ? (
+        <AdminCard className="py-10 text-center text-sm text-admin-text-dim">{t("ops.sectionEmpty")}</AdminCard>
       ) : null}
 
       {data && active === "payouts" && sectionCounts.payouts > 0 ? (
-        <GlassCard className="space-y-3">
+        <AdminCard className="space-y-3" padding="md">
           <SectionHeading title={t("ops.section.payouts")} />
           <ul className="divide-y divide-admin-border/40 overflow-hidden rounded-xl border border-admin-border/60">
             {data.bookingPayouts.map((row) => (
@@ -361,11 +379,15 @@ export default function OpsInboxPage() {
               />
             ))}
           </ul>
-        </GlassCard>
+        </AdminCard>
+      ) : null}
+
+      {data && !allClear && active === "accruals" && sectionCounts.accruals === 0 ? (
+        <AdminCard className="py-10 text-center text-sm text-admin-text-dim">{t("ops.sectionEmpty")}</AdminCard>
       ) : null}
 
       {data && active === "accruals" && sectionCounts.accruals > 0 ? (
-        <GlassCard className="space-y-3">
+        <AdminCard className="space-y-3">
           <SectionHeading title={t("ops.section.accruals")} />
           <ul className="divide-y divide-admin-border/40 overflow-hidden rounded-xl border border-admin-border/60">
             {data.accruals.map((row) => {
@@ -435,11 +457,15 @@ export default function OpsInboxPage() {
               );
             })}
           </ul>
-        </GlassCard>
+        </AdminCard>
+      ) : null}
+
+      {data && !allClear && active === "webhooks" && sectionCounts.webhooks === 0 ? (
+        <AdminCard className="py-10 text-center text-sm text-admin-text-dim">{t("ops.sectionEmpty")}</AdminCard>
       ) : null}
 
       {data && active === "webhooks" && sectionCounts.webhooks > 0 ? (
-        <GlassCard className="space-y-3">
+        <AdminCard className="space-y-3">
           <SectionHeading title={t("ops.section.webhooks")} />
           <ul className="divide-y divide-admin-border/40 overflow-hidden rounded-xl border border-admin-border/60">
             {data.webhooks.map((row) => (
@@ -477,11 +503,11 @@ export default function OpsInboxPage() {
               />
             ))}
           </ul>
-        </GlassCard>
+        </AdminCard>
       ) : null}
 
       {data && active === "reconcile" ? (
-        <GlassCard className="space-y-3">
+        <AdminCard className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <SectionHeading title={t("ops.section.reconcile")} />
@@ -513,7 +539,11 @@ export default function OpsInboxPage() {
                       `${t("ops.reconcile.actual")} ${eur(row.actual_cents)}`,
                       t("ops.reconcile.seen", { count: row.seen_count ?? 1 }),
                       ago(row.last_seen_at),
-                    ]}
+                      row.payment_intent_id ? `PI ${row.payment_intent_id}` : "",
+                      row.acknowledged_by
+                        ? `ack ${(row.acknowledged_by as { name?: string; nickname?: string }).name || (row.acknowledged_by as { nickname?: string }).nickname || "—"}`
+                        : "",
+                    ].filter(Boolean)}
                     detail={row.note}
                     idLabel={row.booking_id}
                     actions={
@@ -544,7 +574,7 @@ export default function OpsInboxPage() {
               })}
             </ul>
           )}
-        </GlassCard>
+        </AdminCard>
       ) : null}
 
       {pending ? (

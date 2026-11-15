@@ -8,7 +8,7 @@ type AdminTableProps = {
 
 export function AdminTable({ children, className = "" }: AdminTableProps) {
   return (
-    <div className={`overflow-x-auto rounded-xl border border-admin-border bg-admin-card ${className}`}>
+    <div className={`overflow-auto rounded-xl border border-admin-border bg-admin-card ${className}`}>
       <table className="w-full min-w-[640px] border-collapse text-left text-sm">{children}</table>
     </div>
   );

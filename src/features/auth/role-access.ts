@@ -7,7 +7,7 @@ export type StaffRole = "admin" | "moderator";
 export const MODERATOR_HOME = "/moderation";
 
 /** Pages a moderator may open: reading users plus community moderation. No money, AI or system pages. */
-const MODERATOR_PATHS = ["/moderation", "/support", "/rooms", "/users", "/users/ip-intel"];
+const MODERATOR_PATHS = ["/moderation", "/support", "/rooms", "/users", "/users/ip-intel", "/risk"];
 
 export function isStaffRole(role: unknown): role is StaffRole {
   return role === "admin" || role === "moderator";

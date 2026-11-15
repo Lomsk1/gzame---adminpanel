@@ -1,7 +1,7 @@
 import { format } from "date-fns";
 import { Lock, Undo2, Wallet, CheckCircle2 } from "lucide-react";
 import type { ReportListItem } from "../../features/reports/reports.loaders";
-import { formatReportEur } from "./report-utils";
+import { formatReportEur, reportCurrency } from "./report-utils";
 import { useAdminT } from "../../store/locale/locale";
 import type { AdminMessages } from "../../i18n/translations";
 
@@ -68,7 +68,7 @@ export function ReportResolutionBanner({ booking }: Props) {
           <div className="rounded-xl bg-black/20 border border-admin-border/30 px-3 py-2.5">
             <p className="text-[10px] font-bold uppercase text-admin-text-dim">{t("reports.clientRefund")}</p>
             <p className="text-sm font-bold text-red-200 mt-0.5">
-              {formatReportEur(booking.dispute_refund_cents)}
+              {formatReportEur(booking.dispute_refund_cents, reportCurrency(booking))}
             </p>
             <p className="text-[11px] text-admin-text-dim mt-1">{t("reports.refundTimeline")}</p>
           </div>

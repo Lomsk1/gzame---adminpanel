@@ -60,14 +60,13 @@ const emptyBookings = { data: [] as AdminBooking[], total: 0, page: 1, limit: 50
 const emptyList = { data: [] as Record<string, unknown>[], total: 0 };
 const emptyAmbassadors: AmbassadorsNetworkPayload = { ambassadors: [], recruits: [] };
 
-/** Only fetch what the active tab needs — avoids freezing on unused endpoints. */
+/** Overview is always loaded (KPI strip on every tab); other payloads are tab-scoped. */
 export const paymentsPageLoader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
   const tab = url.searchParams.get("tab") || "overview";
   const page = url.searchParams.get("page") || "1";
   const status = url.searchParams.get("status") || "";
 
-  const needsOverview = tab === "overview";
   const needsBookings = tab === "bookings";
   const needsSubscriptions = tab === "subscriptions";
   const needsAmbassadors = tab === "ambassadors";
@@ -75,12 +74,10 @@ export const paymentsPageLoader = async ({ request }: LoaderFunctionArgs) => {
 
   const [overviewRes, bookingsRes, subscriptionsRes, ambassadorsRes, accrualsRes] =
     await Promise.all([
-      needsOverview
-        ? axiosAuth
-            .get<{ data: PaymentsOverview }>("/api/v1/stats/payments/overview")
-            .then((r) => r.data.data)
-            .catch(() => null)
-        : Promise.resolve(null),
+      axiosAuth
+        .get<{ data: PaymentsOverview }>("/api/v1/stats/payments/overview")
+        .then((r) => r.data.data)
+        .catch(() => null),
       needsBookings
         ? axiosAuth
             .get<{ data: AdminBooking[]; total: number; page: number; limit: number }>(

@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   ExternalLink,
   Flag,
   Network,
@@ -17,6 +18,14 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  Bar,
+  BarChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import {
   AdminBadge,
   AdminCard,
@@ -30,6 +39,7 @@ import {
   AdminToolbar,
   AdminTr,
 } from "../../components/admin";
+import { MetricGlossary } from "../../components/admin/metric-glossary";
 import { MetricCard } from "../../components/ui/psychotypeBadge";
 import { PsychotypeBadge } from "../../components/ui/psychotypeBadge";
 import axiosAuth from "../../helper/axios";
@@ -42,6 +52,13 @@ import type {
   SignupIpPeersResponse,
 } from "../../types/user/signup-ip";
 import type { Psychotype } from "../../types/user/user";
+import {
+  buildInvestigationPack,
+  downloadIpClustersCsv,
+  loadIpCases,
+  saveIpCase,
+  type IpIntelCase,
+} from "../../features/users/ip-intel-cases";
 
 const FLAG_OPTIONS: Array<SignupIpFlag | ""> = [
   "",
@@ -108,6 +125,10 @@ export default function SignupIpIntelPage() {
   const [minCount, setMinCount] = useState(initialMinCount || "2");
   const [flag, setFlag] = useState(initialFlag);
   const [selectedIp, setSelectedIp] = useState(initialIp);
+  const [cases, setCases] = useState<Record<string, IpIntelCase>>(() =>
+    typeof window !== "undefined" ? loadIpCases() : {},
+  );
+  const [caseNote, setCaseNote] = useState("");
 
   useEffect(() => {
     setSearchInput(initialSearch);
@@ -139,6 +160,26 @@ export default function SignupIpIntelPage() {
 
   const peers = peersResponse?.data ?? [];
   const peerFlags = peersResponse?.flags ?? selectedCluster?.flags ?? [];
+
+  useEffect(() => {
+    if (!selectedIp) {
+      setCaseNote("");
+      return;
+    }
+    setCaseNote(cases[selectedIp]?.note ?? "");
+  }, [selectedIp, cases]);
+
+  const burstChart = useMemo(() => {
+    return data
+      .filter((r) => r.flags.includes("FRESH_BURST") || r.count >= 3)
+      .slice(0, 12)
+      .map((r) => ({
+        ip: r.ip.length > 18 ? `${r.ip.slice(0, 16)}…` : r.ip,
+        full: r.ip,
+        accounts: r.count,
+        burst: r.flags.includes("FRESH_BURST") ? r.count : 0,
+      }));
+  }, [data]);
 
   const detailCounts = useMemo(() => {
     if (selectedCluster) {
@@ -226,14 +267,40 @@ export default function SignupIpIntelPage() {
     navigate(`/users?signup_ip=${encodeURIComponent(ip)}`);
   };
 
+  const persistCase = (status: IpIntelCase["status"]) => {
+    if (!selectedIp) return;
+    const entry: IpIntelCase = {
+      ip: selectedIp,
+      note: caseNote.trim(),
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+    saveIpCase(entry);
+    setCases(loadIpCases());
+    toast.success(t("ipIntel.case.saved"));
+  };
+
   return (
     <AdminPageShell className="space-y-6">
       <AdminPageHeader
         title={t("ipIntel.title")}
         description={t("ipIntel.subtitle")}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <MetricGlossary />
+            <button
+              type="button"
+              onClick={() => downloadIpClustersCsv(data)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-admin-border bg-admin-card px-3 py-1.5 text-[11px] font-semibold text-admin-text-dim hover:border-admin-primary/40 hover:text-admin-text"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {t("ipIntel.exportCsv")}
+            </button>
+          </div>
+        }
       />
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <MetricCard
           label={t("ipIntel.stats.groups")}
           value={summary?.totalGroups ?? 0}
@@ -250,11 +317,50 @@ export default function SignupIpIntelPage() {
           variant="error"
         />
         <MetricCard
+          label={t("ipIntel.stats.freshBurst")}
+          value={summary?.freshBurstGroups ?? 0}
+          variant="error"
+        />
+        <MetricCard
           label={t("ipIntel.stats.maxOnIp")}
           value={summary?.maxAccountsOnIp ?? 0}
           variant="accent"
         />
+        <MetricCard
+          label={t("ipIntel.stats.accountsInGroups")}
+          value={summary?.totalAccountsInGroups ?? 0}
+          variant="primary"
+        />
       </div>
+
+      {burstChart.length > 0 ? (
+        <AdminCard className="space-y-2">
+          <h3 className="text-sm font-semibold text-admin-text">
+            {t("ipIntel.burstChart.title")}
+          </h3>
+          <p className="text-[11px] text-admin-text-dim">
+            {t("ipIntel.burstChart.desc")}
+          </p>
+          <div className="h-40">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={burstChart}>
+                <XAxis dataKey="ip" tick={{ fill: "var(--color-admin-text-dim)", fontSize: 10 }} />
+                <YAxis allowDecimals={false} tick={{ fill: "var(--color-admin-text-dim)", fontSize: 10 }} width={28} />
+                <Tooltip
+                  contentStyle={{
+                    background: "var(--color-admin-panel)",
+                    border: "1px solid var(--color-admin-border)",
+                    borderRadius: 8,
+                    fontSize: 11,
+                  }}
+                />
+                <Bar dataKey="accounts" name={t("ipIntel.col.accounts")} fill="var(--color-admin-primary)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="burst" name={t("ipIntel.flag.freshBurst")} fill="var(--color-admin-error)" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </AdminCard>
+      ) : null}
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
         <div className="space-y-4 xl:col-span-7">
@@ -514,6 +620,84 @@ export default function SignupIpIntelPage() {
                     <ExternalLink className="h-3.5 w-3.5" />
                     {t("ipIntel.openInUsers")}
                   </button>
+                  <Link
+                    to="/moderation"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-admin-border px-3 py-2 text-[11px] font-semibold text-admin-text hover:bg-admin-elevated"
+                  >
+                    {t("ipIntel.openModeration")}
+                  </Link>
+                  {selectedCluster ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const pack = buildInvestigationPack(
+                          selectedCluster,
+                          caseNote,
+                        );
+                        try {
+                          await navigator.clipboard.writeText(pack);
+                          toast.success(t("ipIntel.packCopied"));
+                        } catch {
+                          toast.error(t("ipIntel.copyFailed"));
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-admin-border px-3 py-2 text-[11px] font-semibold text-admin-text hover:bg-admin-elevated"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {t("ipIntel.copyPack")}
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="space-y-2 rounded-lg border border-admin-border/50 bg-admin-elevated/30 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-admin-text-muted">
+                      {t("ipIntel.case.title")}
+                    </p>
+                    {cases[selectedIp] ? (
+                      <AdminBadge
+                        tone={
+                          cases[selectedIp]!.status === "resolved"
+                            ? "success"
+                            : cases[selectedIp]!.status === "watching"
+                              ? "warning"
+                              : "default"
+                        }
+                      >
+                        {t(`ipIntel.case.status.${cases[selectedIp]!.status}` as "ipIntel.case.status.open")}
+                      </AdminBadge>
+                    ) : null}
+                  </div>
+                  <textarea
+                    value={caseNote}
+                    onChange={(e) => setCaseNote(e.target.value)}
+                    rows={3}
+                    placeholder={t("ipIntel.case.placeholder")}
+                    className="w-full rounded-lg border border-admin-border bg-admin-bg px-2.5 py-2 text-[11px] text-admin-text outline-none placeholder:text-admin-text-muted focus:border-admin-primary"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => persistCase("watching")}
+                      className="rounded-md border border-admin-warning/40 bg-admin-warning/10 px-2 py-1 text-[10px] font-semibold text-admin-warning"
+                    >
+                      {t("ipIntel.case.watch")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => persistCase("open")}
+                      className="rounded-md border border-admin-border px-2 py-1 text-[10px] font-semibold text-admin-text"
+                    >
+                      {t("ipIntel.case.open")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => persistCase("resolved")}
+                      className="rounded-md border border-admin-success/40 bg-admin-success/10 px-2 py-1 text-[10px] font-semibold text-admin-success"
+                    >
+                      {t("ipIntel.case.resolve")}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -571,6 +755,16 @@ export default function SignupIpIntelPage() {
                                 ? t("ipIntel.emailVerified")
                                 : t("ipIntel.emailUnverified")}
                             </span>
+                            <span className="text-[10px] text-admin-text-dim">
+                              {user.isSubscribed
+                                ? t("ipIntel.peerSubscribed")
+                                : t("ipIntel.peerFree")}
+                            </span>
+                            {user.role && user.role !== "user" ? (
+                              <span className="text-[10px] font-semibold text-admin-warning">
+                                {user.role}
+                              </span>
+                            ) : null}
                             <span className="font-mono text-[10px] text-admin-text-dim">
                               {formatWhen(user.created_at)}
                             </span>

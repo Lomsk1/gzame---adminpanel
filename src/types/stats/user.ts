@@ -1,4 +1,5 @@
 import type { Psychotype } from "../user/user";
+import type { CountryStatRow, GeoSummary } from "./dashboard";
 
 export interface StatsUserTypes {
   status: "success";
@@ -22,6 +23,16 @@ export interface StatsUserTypes {
       };
       psychotypeDistribution: Array<{ _id: Psychotype; count: number }>;
       subPsychotypeDistribution: Array<{ _id: Psychotype; count: number }>;
+      countryDistribution?: CountryStatRow[];
+      ipCountryDistribution?: CountryStatRow[];
+      geoSummary?: {
+        declared: GeoSummary;
+        ip: GeoSummary;
+      };
+      signupSeries?: { bucket: string; signups: number }[];
+      statusMix?: CountryStatRow[];
+      roleMix?: CountryStatRow[];
+      subscriptionProviderMix?: CountryStatRow[];
       onboardingCompletionRate: string;
       subscriptionRate: string;
     };

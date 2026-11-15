@@ -1,7 +1,20 @@
 import type { ReportListItem } from "../../features/reports/reports.loaders";
 
-export function formatReportEur(cents: number) {
-  return `€${(cents / 100).toFixed(2)}`;
+export function formatReportEur(cents: number, currency = "EUR") {
+  const code = (currency || "EUR").toUpperCase();
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: 2,
+    }).format(cents / 100);
+  } catch {
+    return `${code} ${(cents / 100).toFixed(2)}`;
+  }
+}
+
+export function reportCurrency(booking: ReportListItem) {
+  return booking.service_snapshot?.currency || "EUR";
 }
 
 export function reportTotalCents(booking: ReportListItem) {
@@ -12,19 +25,3 @@ export function reportTotalCents(booking: ReportListItem) {
 export function isReportActionable(booking: ReportListItem) {
   return booking.status === "disputed" && !booking.dispute_resolved_at && !booking.dispute_resolution;
 }
-
-export function resolutionLabel(resolution?: string) {
-  switch (resolution) {
-    case "refund_full":
-      return "Full refund to client";
-    case "refund_partial":
-      return "Partial refund + remainder to specialist";
-    case "release_specialist":
-      return "Payment released to specialist";
-    default:
-      return resolution?.replace(/_/g, " ") ?? "Resolved";
-  }
-}
-
-export const REPORT_PANEL =
-  "rounded-2xl border border-admin-border/50 bg-admin-panel/70 backdrop-blur-md shadow-[0_4px_24px_-8px_rgba(0,0,0,0.45)]";

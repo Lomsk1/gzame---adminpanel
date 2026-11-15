@@ -95,6 +95,8 @@ export interface UserDataType {
   role: "admin" | "moderator" | "user" | "specialist";
   avatar_url?: string;
   signup_ip?: string;
+  /** ISO country inferred from signup IP (systemic), separate from profile.country. */
+  signup_ip_country?: string;
 
   password: string;
   passwordConfirm?: string;
@@ -135,6 +137,7 @@ export interface UsersDataType {
       _id: string;
       user_id: string;
       workingSpace: string;
+      country?: string;
     };
   })[];
 }

@@ -7,6 +7,6 @@ export const dashboardLoader = async () => {
     .then((res) => res.data.data);
 
   return {
-    dashboardData: statsPromise, // This is a Promise<DashboardStats>
+    dashboardData: statsPromise,
   };
 };

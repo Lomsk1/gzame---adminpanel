@@ -2,24 +2,45 @@ import { BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Cell, Tooltip } from 
 import type { DashboardStats } from "../../types/stats/dashboard";
 import { useAdminT } from "../../store/locale/locale";
 
-export const StatusFunnel = ({ data }: { data: DashboardStats["funnelData"] }) => {
+function funnelLabel(
+  name: string,
+  t: (key: "funnel.registered" | "funnel.emailVerified" | "funnel.calibrated") => string,
+) {
+  if (name === "Email Verified") return t("funnel.emailVerified");
+  if (name === "Calibrated") return t("funnel.calibrated");
+  if (name === "Registered") return t("funnel.registered");
+  return name;
+}
+
+export const StatusFunnel = ({
+  data,
+  className = "",
+}: {
+  data: DashboardStats["funnelData"];
+  className?: string;
+}) => {
   const { t } = useAdminT();
-  const rows = Array.isArray(data) ? data : [];
+  const rows = (Array.isArray(data) ? data : []).map((row) => ({
+    ...row,
+    name: funnelLabel(row.name, t),
+  }));
 
   return (
-    <div className="bg-admin-card border border-admin-border rounded-xl p-5 h-full flex flex-col admin-fade-up shadow-[var(--shadow-admin-sm)]">
-      <h3 className="mb-5 text-xs font-semibold tracking-wider uppercase text-admin-text-muted">
+    <div
+      className={`rounded-xl border border-admin-border bg-admin-card p-5 shadow-[var(--shadow-admin-sm)] admin-fade-up ${className}`}
+    >
+      <h3 className="mb-4 text-xs font-semibold uppercase tracking-wider text-admin-text-muted">
         {t("home.chart.funnelTitle")}
       </h3>
-      <div className="flex-1 w-full min-h-80">
-        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 400, height: 300 }}>
-          <BarChart data={rows} layout="vertical" margin={{ left: 20, right: 30 }}>
+      <div className="h-56 w-full">
+        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 400, height: 224 }}>
+          <BarChart data={rows} layout="vertical" margin={{ left: 8, right: 24 }}>
             <XAxis type="number" hide />
             <YAxis
               dataKey="name"
               type="category"
-              tick={{ fill: "var(--color-admin-text)", fontSize: 12 }}
-              width={50}
+              tick={{ fill: "var(--color-admin-text)", fontSize: 11 }}
+              width={118}
               axisLine={false}
               tickLine={false}
               textAnchor="end"

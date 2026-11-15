@@ -1,6 +1,6 @@
 import { Shield, Undo2, Wallet } from "lucide-react";
 import type { ReportListItem } from "../../features/reports/reports.loaders";
-import { formatReportEur, reportTotalCents } from "./report-utils";
+import { formatReportEur, reportCurrency, reportTotalCents } from "./report-utils";
 import { ReportNotifyToggles } from "./report-notify-toggles";
 import { useAdminT } from "../../store/locale/locale";
 
@@ -47,7 +47,8 @@ export function ReportActionsPanel(props: Props) {
   } = props;
 
   const totalCents = reportTotalCents(booking);
-  const totalLabel = formatReportEur(totalCents);
+  const currency = reportCurrency(booking);
+  const totalLabel = formatReportEur(totalCents, currency);
   const partialCents = partialEur.trim() ? Math.round(Number.parseFloat(partialEur) * 100) : 0;
   const partialValid = partialCents > 0 && partialCents < totalCents;
 
@@ -122,12 +123,12 @@ export function ReportActionsPanel(props: Props) {
           />
           {partialEur.trim() && !partialValid ? (
             <p className="text-[11px] text-red-300">
-              {t("reports.partialInvalid", { max: formatReportEur(totalCents - 1) })}
+              {t("reports.partialInvalid", { max: formatReportEur(totalCents - 1, currency) })}
             </p>
           ) : partialValid ? (
             <p className="text-[11px] text-emerald-300">
               {t("reports.partialPreview", {
-                partial: formatReportEur(partialCents),
+                partial: formatReportEur(partialCents, currency),
               })}
             </p>
           ) : null}

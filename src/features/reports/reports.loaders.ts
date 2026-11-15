@@ -1,5 +1,6 @@
 import type { LoaderFunctionArgs } from "react-router";
 import axiosAuth from "../../helper/axios";
+import { adminErrorMessage } from "../../helper/admin-error";
 
 export type ReportQueue = "open" | "resolved" | "all";
 
@@ -36,35 +37,75 @@ export type ReportsOverview = {
   totalResolved: number;
 };
 
-export const reportsPageLoader = async ({ request }: LoaderFunctionArgs) => {
+export type ReportsLoaderData = {
+  queue: ReportQueue;
+  search: string;
+  page: number;
+  total: number;
+  limit: number;
+  overview: ReportsOverview;
+  reports: ReportListItem[];
+  selectedId: string;
+  requestedId: string;
+  detail: { booking: ReportListItem; deviPack: Record<string, unknown> | null } | null;
+  detailMissing: boolean;
+  loadError: string | null;
+};
+
+export const reportsPageLoader = async ({ request }: LoaderFunctionArgs): Promise<ReportsLoaderData> => {
   const url = new URL(request.url);
   const queue = (url.searchParams.get("queue") || "open") as ReportQueue;
   const page = url.searchParams.get("page") || "1";
   const search = url.searchParams.get("search") || "";
-  const selectedId = url.searchParams.get("id") || "";
+  const requestedId = url.searchParams.get("id") || "";
 
-  const [overview, listRes] = await Promise.all([
-    axiosAuth
-      .get<{ data: ReportsOverview }>("/api/v1/stats/reports/overview")
-      .then((r) => r.data.data)
-      .catch(() => ({ open: 0, resolvedToday: 0, withEvidence: 0, totalResolved: 0 })),
-    axiosAuth
-      .get<{ data: ReportListItem[]; total: number; page: number; limit: number }>(
-        `/api/v1/stats/reports?queue=${queue}&page=${page}&limit=30${search ? `&search=${encodeURIComponent(search)}` : ""}`,
-      )
-      .then((r) => r.data)
-      .catch(() => ({ data: [], total: 0, page: 1, limit: 30 })),
+  let loadError: string | null = null;
+  let overview: ReportsOverview = { open: 0, resolvedToday: 0, withEvidence: 0, totalResolved: 0 };
+  let listRes: { data: ReportListItem[]; total: number; page: number; limit: number } = {
+    data: [],
+    total: 0,
+    page: 1,
+    limit: 30,
+  };
+
+  const [overviewSettled, listSettled] = await Promise.allSettled([
+    axiosAuth.get<{ data: ReportsOverview }>("/api/v1/stats/reports/overview"),
+    axiosAuth.get<{ data: ReportListItem[]; total: number; page: number; limit: number }>(
+      `/api/v1/stats/reports?queue=${queue}&page=${page}&limit=30${search ? `&search=${encodeURIComponent(search)}` : ""}`,
+    ),
   ]);
 
-  const activeId = selectedId || listRes.data[0]?._id || "";
-  const detail = activeId
-    ? await axiosAuth
-        .get<{ data: { booking: ReportListItem; deviPack: Record<string, unknown> | null } }>(
-          `/api/v1/stats/reports/${activeId}`,
-        )
-        .then((r) => r.data.data)
-        .catch(() => null)
-    : null;
+  if (overviewSettled.status === "fulfilled") {
+    overview = overviewSettled.value.data.data;
+  } else {
+    loadError = adminErrorMessage(overviewSettled.reason, "Failed to load reports overview");
+  }
+
+  if (listSettled.status === "fulfilled") {
+    listRes = listSettled.value.data;
+  } else {
+    loadError = adminErrorMessage(listSettled.reason, "Failed to load report queue");
+  }
+
+  const activeId = requestedId || listRes.data[0]?._id || "";
+  let detail: ReportsLoaderData["detail"] = null;
+  let detailMissing = false;
+
+  if (activeId) {
+    try {
+      const res = await axiosAuth.get<{
+        data: { booking: ReportListItem; deviPack: Record<string, unknown> | null };
+      }>(`/api/v1/stats/reports/${activeId}`);
+      detail = res.data.data;
+    } catch (err) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 404 || requestedId) {
+        detailMissing = Boolean(requestedId);
+      } else if (!loadError) {
+        loadError = adminErrorMessage(err, "Failed to load report detail");
+      }
+    }
+  }
 
   return {
     queue,
@@ -74,7 +115,10 @@ export const reportsPageLoader = async ({ request }: LoaderFunctionArgs) => {
     limit: listRes.limit,
     overview,
     reports: listRes.data,
-    selectedId: activeId,
+    selectedId: detail?.booking?._id || (!detailMissing ? activeId : ""),
+    requestedId,
     detail,
+    detailMissing,
+    loadError,
   };
 };

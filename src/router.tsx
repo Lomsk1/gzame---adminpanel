@@ -40,9 +40,10 @@ import { specialistsPageLoader } from "./features/specialists/specialists.loader
 import { specialistsPageAction } from "./features/specialists/specialists-page.actions";
 import BookingHealthPage from "./pages/specialists/booking-health";
 import { bookingHealthPageLoader } from "./features/specialists/booking-health.loaders";
-import EarlyAccessPage from "./pages/early-access/page";
-import { earlyAccessPageLoader } from "./features/early-access/early-access.loaders";
 import NotificationBroadcastPage from "./pages/notification-broadcast/page";
+import GrowthPage from "./pages/growth/page";
+import RiskPage from "./pages/risk/page";
+import LifecyclePage from "./pages/lifecycle/page";
 import AppVersionPage from "./pages/app-version/page";
 import { appVersionPageLoader } from "./features/app-version/app-version.loaders";
 import SystemChecksPage from "./pages/system-checks/page";
@@ -50,6 +51,7 @@ import JobsPage from "./pages/jobs/page";
 import AnalyticsPage from "./pages/analytics/page";
 import AuditLogPage from "./pages/audit-log/page";
 import OpsInboxPage from "./pages/ops-inbox/page";
+import { opsInboxPageLoader } from "./features/ops-inbox/ops-inbox.loaders";
 import ModerationPage from "./pages/moderation/page";
 import SupportInboxPage from "./pages/support/page";
 import WikiPage from "./pages/wiki/page";
@@ -191,6 +193,7 @@ export const router = createBrowserRouter([
       {
         path: "ops-inbox",
         element: <OpsInboxPage />,
+        loader: adminOnlyLoader(opsInboxPageLoader),
       },
       {
         path: "moderation",
@@ -201,13 +204,23 @@ export const router = createBrowserRouter([
         element: <SupportInboxPage />,
       },
       {
-        path: "early-access",
-        element: <EarlyAccessPage />,
-        loader: adminOnlyLoader(earlyAccessPageLoader),
+        path: "growth",
+        element: <GrowthPage />,
+        loader: adminOnlyLoader(async () => null),
+      },
+      {
+        path: "risk",
+        element: <RiskPage />,
+      },
+      {
+        path: "lifecycle",
+        element: <LifecyclePage />,
+        loader: adminOnlyLoader(async () => null),
       },
       {
         path: "notification-broadcast",
         element: <NotificationBroadcastPage />,
+        loader: adminOnlyLoader(async () => null),
       },
       {
         path: "system-checks",

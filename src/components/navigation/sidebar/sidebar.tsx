@@ -108,10 +108,10 @@ export default function MainSidebar() {
                   key={link.to}
                   to={link.to}
                   end={exact}
-                  title={collapsed ? t(link.labelKey) : undefined}
+                  title={t(link.labelKey)}
                   onClick={closeMobile}
                   className={`admin-nav-link group relative flex items-center gap-3 rounded-lg text-sm border transition-colors ${
-                    collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2"
+                    collapsed ? "justify-center px-2 py-2.5" : "px-3 py-2.5"
                   } ${
                     isActive
                       ? "bg-admin-primary/10 text-admin-primary border-admin-primary/25 font-medium"
@@ -122,7 +122,7 @@ export default function MainSidebar() {
                     <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-0.5 rounded-full bg-admin-primary" />
                   ) : null}
                   <Icon className={`h-4 w-4 shrink-0 ${isActive ? "opacity-100" : "opacity-70"}`} />
-                  {!collapsed ? <span className="truncate">{t(link.labelKey)}</span> : null}
+                  {!collapsed ? <span className="min-w-0 truncate leading-snug">{t(link.labelKey)}</span> : null}
                 </NavLink>
               );
             })}

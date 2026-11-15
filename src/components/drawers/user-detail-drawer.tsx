@@ -15,6 +15,7 @@ import useUserStore from "../../store/user/user";
 import ButtonCloseDrawer from "../ui/button-close-drawer";
 import { useAdminT } from "../../store/locale/locale";
 import { displaySignupIp } from "../../helper/signup-ip";
+import { countryToFlag, getCountryName } from "../../lib/countries";
 
 
 interface UserDetailDrawerProps {
@@ -24,6 +25,10 @@ interface UserDetailDrawerProps {
     embedded?: boolean;
     /** Filter the users directory by this signup IP */
     onFilterByIp?: (ip: string) => void;
+    /** Filter the users directory by registration country */
+    onFilterByCountry?: (country: string) => void;
+    /** Filter the users directory by IP-inferred signup country */
+    onFilterByIpCountry?: (country: string) => void;
 }
 
 type SignupIpPeer = {
@@ -51,7 +56,7 @@ const PRIORITY_KEYS = {
     CRITICAL: "common.priority.critical",
 } as const;
 
-export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp }: UserDetailDrawerProps) => {
+export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp, onFilterByCountry, onFilterByIpCountry }: UserDetailDrawerProps) => {
     const { t } = useAdminT();
     const revalidator = useRevalidator();
 
@@ -365,6 +370,64 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
                                 {t("users.dossier.ipNetwork")}
                             </label>
                             <div className="p-4 rounded-xl bg-admin-bg/40 border border-admin-border/50 space-y-3">
+                                <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                                    <span className="text-admin-text-dim">{t("users.dossier.country")}</span>
+                                    {(() => {
+                                        const code = user.profile?.country?.trim().toUpperCase();
+                                        if (!code || code.length !== 2) {
+                                            return (
+                                                <span className="text-admin-text-dim">
+                                                    {t("users.dossier.countryUnknown")}
+                                                </span>
+                                            );
+                                        }
+                                        const label = `${countryToFlag(code)} ${getCountryName(code)}`;
+                                        if (onFilterByCountry) {
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    className="text-admin-primary hover:underline"
+                                                    onClick={() => {
+                                                        onFilterByCountry(code);
+                                                        onClose();
+                                                    }}
+                                                >
+                                                    {label}
+                                                </button>
+                                            );
+                                        }
+                                        return <span className="text-admin-text">{label}</span>;
+                                    })()}
+                                </div>
+                                <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                                    <span className="text-admin-text-dim">{t("users.dossier.ipCountry")}</span>
+                                    {(() => {
+                                        const code = user.signup_ip_country?.trim().toUpperCase();
+                                        if (!code || code.length !== 2) {
+                                            return (
+                                                <span className="text-admin-text-dim">
+                                                    {t("users.dossier.countryUnknown")}
+                                                </span>
+                                            );
+                                        }
+                                        const label = `${countryToFlag(code)} ${getCountryName(code)}`;
+                                        if (onFilterByIpCountry) {
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    className="text-admin-warning hover:underline"
+                                                    onClick={() => {
+                                                        onFilterByIpCountry(code);
+                                                        onClose();
+                                                    }}
+                                                >
+                                                    {label}
+                                                </button>
+                                            );
+                                        }
+                                        return <span className="text-admin-text">{label}</span>;
+                                    })()}
+                                </div>
                                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
                                     <span className="text-admin-text-dim">{t("users.dossier.ipAddress")}</span>
                                     {signupIp ? (

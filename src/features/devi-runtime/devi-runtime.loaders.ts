@@ -24,6 +24,11 @@ export type DeviRuntimeConfigValues = {
   includeLearningProfile: boolean;
   includeBehavioralSummary: boolean;
   maxOutputTokens: number;
+  behavioralProfilingEnabled: boolean;
+  behavioralInjectEnabled: boolean;
+  behavioralBufferSize: number;
+  behavioralMinSamples: number;
+  behavioralAnomalyK: number;
 };
 
 export type DeviRuntimeClamp = { min: number; max: number };

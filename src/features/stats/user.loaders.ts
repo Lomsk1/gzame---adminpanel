@@ -8,10 +8,13 @@ export const USERS_PAGE_SIZE = 50;
 export type UserDirectoryFilters = {
   email: string;
   signupIp: string;
+  country: string;
+  signupIpCountry: string;
   status: string;
   role: string;
   psychotype: string;
   subscription: string;
+  verified: string;
   sort: string;
   page: number;
 };
@@ -21,13 +24,30 @@ export function readUserDirectoryFilters(url: URL): UserDirectoryFilters {
   return {
     email: p.get("email") || "",
     signupIp: p.get("signup_ip") || "",
+    country: (p.get("country") || "").toUpperCase(),
+    signupIpCountry: (p.get("signup_ip_country") || "").toUpperCase(),
     status: p.get("status") || "",
     role: p.get("role") || "user",
     psychotype: p.get("psychotype") || "",
     subscription: p.get("subscription") || "",
+    verified: p.get("verified") || "",
     sort: p.get("sort") || "newest",
     page: Math.max(1, Number.parseInt(p.get("page") || "1", 10) || 1),
   };
+}
+
+export function userDirectoryHasActiveFilters(f: UserDirectoryFilters): boolean {
+  return Boolean(
+    f.email ||
+      f.signupIp ||
+      f.country ||
+      f.signupIpCountry ||
+      f.status ||
+      (f.role && f.role !== "user") ||
+      f.psychotype ||
+      f.subscription ||
+      f.verified,
+  );
 }
 
 /** Query params shared by the list request and the CSV export. */
@@ -35,10 +55,13 @@ export function userDirectoryParams(f: UserDirectoryFilters): Record<string, str
   return {
     q: f.email || undefined,
     signup_ip: f.signupIp || undefined,
+    country: f.country || undefined,
+    signup_ip_country: f.signupIpCountry || undefined,
     status: f.status || undefined,
     role: f.role === "all" ? undefined : f.role,
     psychotype: f.psychotype || undefined,
     subscription: f.subscription || undefined,
+    verified: f.verified || undefined,
     sort: f.sort,
   };
 }
