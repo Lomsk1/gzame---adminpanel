@@ -8,11 +8,15 @@ import {
   adminDeleteDirectMessage,
   getAdminDirectConversations,
   getAdminDirectMessages,
+  getAdminOfficialConversations,
   getOrCreateDirectConversation,
+  getOrCreateOfficialConversation,
   sendDirectMessage,
   type DirectConversationListItem,
   type DirectMessagePayload,
 } from "../features/chat/direct.api";
+
+export type DirectInboxMode = "team" | "all";
 
 function normalizeMessage(raw: DirectMessagePayload | Record<string, unknown>): ChatMessage {
   const anyRaw = raw as Record<string, unknown>;
@@ -59,10 +63,12 @@ export function useAdminDirectChat() {
   const token = useUserStore((s) => s.token);
   const userId = user?._id;
 
+  const [inboxMode, setInboxMode] = useState<DirectInboxMode>("team");
   const [conversations, setConversations] = useState<DirectConversationListItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [activeTitle, setActiveTitle] = useState<string>("");
+  const [activeKind, setActiveKind] = useState<"peer" | "official" | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
@@ -74,12 +80,20 @@ export function useAdminDirectChat() {
   const socketRef = useRef<Socket | null>(null);
   const activeIdRef = useRef<string | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
+  const inboxModeRef = useRef<DirectInboxMode>("team");
   const refreshConversationsRef = useRef<() => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    inboxModeRef.current = inboxMode;
+  }, [inboxMode]);
 
   const refreshConversations = useCallback(async () => {
     setLoadingList(true);
     try {
-      const res = await getAdminDirectConversations();
+      const res =
+        inboxModeRef.current === "team"
+          ? await getAdminOfficialConversations()
+          : await getAdminDirectConversations();
       const list = Array.isArray(res.data) ? res.data : [];
       setConversations(enrichConversations(list, userId));
     } catch (e) {
@@ -104,7 +118,7 @@ export function useAdminDirectChat() {
 
   useEffect(() => {
     void refreshConversations();
-  }, [refreshConversations]);
+  }, [refreshConversations, inboxMode]);
 
   // Socket for live DM updates (joined to user room via auth).
   useEffect(() => {
@@ -154,9 +168,14 @@ export function useAdminDirectChat() {
   }, [token, userId]);
 
   const openConversation = useCallback(
-    async (conversationId: string, title?: string) => {
+    async (
+      conversationId: string,
+      title?: string,
+      kind?: "peer" | "official",
+    ) => {
       setActiveConversationId(conversationId);
       setActiveTitle(title || "Conversation");
+      setActiveKind(kind ?? (inboxModeRef.current === "team" ? "official" : null));
       setLoadingMessages(true);
       setError(null);
       try {
@@ -186,8 +205,10 @@ export function useAdminDirectChat() {
           nickname ||
           conv.participants?.find((p) => p._id !== userId)?.nickname ||
           "User";
+        setInboxMode("all");
+        inboxModeRef.current = "all";
         await refreshConversations();
-        await openConversation(conv._id, title);
+        await openConversation(conv._id, title, "peer");
         return conv._id;
       } catch (e) {
         console.error(e);
@@ -196,6 +217,32 @@ export function useAdminDirectChat() {
       }
     },
     [userId, refreshConversations, openConversation],
+  );
+
+  /** Open the shared GzaMe Team support thread for an end-user. */
+  const openOfficialChatWithUser = useCallback(
+    async (targetUserId: string, nickname?: string) => {
+      setError(null);
+      try {
+        setInboxMode("team");
+        inboxModeRef.current = "team";
+        const res = await getOrCreateOfficialConversation(targetUserId);
+        const conv = res.data;
+        const title = nickname
+          ? `Team · ${nickname}`
+          : conv.other_user?.nickname
+            ? `Team · ${conv.other_user.nickname}`
+            : "GzaMe Team";
+        await refreshConversations();
+        await openConversation(conv._id, title, "official");
+        return conv._id;
+      } catch (e) {
+        console.error(e);
+        setError("Could not open Team chat with this user");
+        throw e;
+      }
+    },
+    [refreshConversations, openConversation],
   );
 
   const loadOlderMessages = useCallback(async () => {
@@ -293,14 +340,18 @@ export function useAdminDirectChat() {
   const clearActive = useCallback(() => {
     setActiveConversationId(null);
     setActiveTitle("");
+    setActiveKind(null);
     setMessages([]);
   }, []);
 
   return {
+    inboxMode,
+    setInboxMode,
     conversations,
     loadingList,
     activeConversationId,
     activeTitle,
+    activeKind,
     messages,
     loadingMessages,
     hasMoreOlder,
@@ -311,6 +362,7 @@ export function useAdminDirectChat() {
     refreshConversations,
     openConversation,
     openChatWithUser,
+    openOfficialChatWithUser,
     loadOlderMessages,
     send,
     deleteMessage,

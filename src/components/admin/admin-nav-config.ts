@@ -32,6 +32,8 @@ import {
   LineChart,
   Timer,
   Gauge,
+  Coins,
+  FileText,
 } from "lucide-react";
 import type { AdminMessages } from "../../i18n/translations";
 import { canOpenPath } from "../../features/auth/role-access";
@@ -106,6 +108,7 @@ export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
     links: [
       // Hub first, then DEVI tools together, then knowledge/memory, then oracle/ops.
       { to: "/ai/overview", labelKey: "nav.aiOverview", icon: Cpu },
+      { to: "/ai/expenses", labelKey: "nav.aiExpenses", icon: Coins },
       { to: "/ai/devi-prompt", labelKey: "nav.deviPrompt", icon: Wand2 },
       { to: "/ai/devi-performance", labelKey: "nav.deviRuntime", icon: Gauge },
       { to: "/wiki", labelKey: "nav.wiki", icon: BookOpen },
@@ -138,6 +141,7 @@ export const ADMIN_NAV_GROUPS: NavGroupDef[] = [
       { to: "/system-checks", labelKey: "nav.systemChecks", icon: Activity },
       { to: "/jobs", labelKey: "nav.jobs", icon: Timer },
       { to: "/audit-log", labelKey: "nav.auditLog", icon: ShieldCheck },
+      { to: "/legal", labelKey: "nav.legal", icon: FileText },
       { to: "/app-version", labelKey: "nav.appVersion", icon: Rocket },
     ],
   },

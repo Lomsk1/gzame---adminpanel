@@ -194,37 +194,133 @@ export function formatServicePrice(service?: {
   return formatPrice(service.price_cents, service.currency ?? "EUR");
 }
 
-export function buildSpecialistServices(data: {
-  serviceTitle?: string;
-  serviceDuration?: number;
-  servicePrice?: number | string;
-  serviceCurrency?: string;
-}) {
-  const title = data.serviceTitle?.trim();
-  if (!title) return [];
+export type SpecialistServiceDraft = {
+  key: string;
+  title: string;
+  duration_minutes: number;
+  price: number | string;
+  currency: string;
+  description?: string;
+  featured?: boolean;
+};
 
-  const service: {
-    title: string;
-    duration_minutes: number;
+export function emptySpecialistServiceDraft(
+  overrides?: Partial<SpecialistServiceDraft>,
+): SpecialistServiceDraft {
+  return {
+    key: `svc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    title: "",
+    duration_minutes: 60,
+    price: "",
+    currency: "eur",
+    description: "",
+    featured: false,
+    ...overrides,
+  };
+}
+
+export function draftsFromSpecialistServices(
+  services?: Array<{
+    title?: string;
+    duration_minutes?: number;
     price_cents?: number;
     currency?: string;
-  } = {
-    title,
-    duration_minutes: Math.max(5, data.serviceDuration ?? 60),
-  };
+    description?: string;
+    featured?: boolean;
+  }>,
+): SpecialistServiceDraft[] {
+  if (!services?.length) {
+    return [emptySpecialistServiceDraft()];
+  }
+  return services.map((s, i) =>
+    emptySpecialistServiceDraft({
+      key: `existing-${i}-${String(s.title ?? "svc").slice(0, 12)}`,
+      title: s.title ?? "",
+      duration_minutes: s.duration_minutes ?? 60,
+      price: s.price_cents != null ? s.price_cents / 100 : "",
+      currency: (s.currency ?? "eur").toLowerCase(),
+      description: s.description ?? "",
+      featured: s.featured === true,
+    }),
+  );
+}
 
-  const priceRaw = data.servicePrice;
-  const hasPrice =
-    priceRaw !== undefined &&
-    priceRaw !== null &&
-    String(priceRaw).trim() !== "" &&
-    !Number.isNaN(Number(priceRaw)) &&
-    Number(priceRaw) >= 0;
-
-  if (hasPrice) {
-    service.price_cents = Math.round(Number(priceRaw) * 100);
-    service.currency = (data.serviceCurrency ?? "eur").toLowerCase();
+/** Build API `services[]` from admin drafts. Skips blank titles. Ensures at most one featured. */
+export function buildSpecialistServices(
+  drafts: SpecialistServiceDraft[] | {
+    serviceTitle?: string;
+    serviceDuration?: number;
+    servicePrice?: number | string;
+    serviceCurrency?: string;
+  },
+) {
+  // Legacy single-service shape (compat).
+  if (!Array.isArray(drafts)) {
+    const title = drafts.serviceTitle?.trim();
+    if (!title) return [];
+    const service: {
+      title: string;
+      duration_minutes: number;
+      price_cents?: number;
+      currency?: string;
+    } = {
+      title,
+      duration_minutes: Math.max(5, drafts.serviceDuration ?? 60),
+    };
+    const priceRaw = drafts.servicePrice;
+    const hasPrice =
+      priceRaw !== undefined &&
+      priceRaw !== null &&
+      String(priceRaw).trim() !== "" &&
+      !Number.isNaN(Number(priceRaw)) &&
+      Number(priceRaw) >= 0;
+    if (hasPrice) {
+      service.price_cents = Math.round(Number(priceRaw) * 100);
+      service.currency = (drafts.serviceCurrency ?? "eur").toLowerCase();
+    }
+    return [service];
   }
 
-  return [service];
+  const built = drafts
+    .map((d) => {
+      const title = d.title.trim();
+      if (!title) return null;
+      const service: {
+        title: string;
+        duration_minutes: number;
+        price_cents?: number;
+        currency?: string;
+        description?: string;
+        featured?: boolean;
+      } = {
+        title,
+        duration_minutes: Math.max(5, Number(d.duration_minutes) || 60),
+      };
+      const priceRaw = d.price;
+      const hasPrice =
+        priceRaw !== undefined &&
+        priceRaw !== null &&
+        String(priceRaw).trim() !== "" &&
+        !Number.isNaN(Number(priceRaw)) &&
+        Number(priceRaw) >= 0;
+      if (hasPrice) {
+        service.price_cents = Math.round(Number(priceRaw) * 100);
+        service.currency = (d.currency || "eur").toLowerCase();
+      }
+      const desc = d.description?.trim();
+      if (desc) service.description = desc;
+      if (d.featured) service.featured = true;
+      return service;
+    })
+    .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+  // At most one featured.
+  let seenFeatured = false;
+  for (const s of built) {
+    if (s.featured) {
+      if (seenFeatured) s.featured = false;
+      else seenFeatured = true;
+    }
+  }
+  return built;
 }

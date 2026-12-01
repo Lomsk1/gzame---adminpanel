@@ -36,7 +36,11 @@ async function runAction(
   if (type === "specialist") {
     if (intent === "delete" && id) {
       await axiosAuth.delete(`/api/v1/specialists/${id}`);
-      return { success: true, message: "Specialist deleted." };
+      return {
+        success: true,
+        message:
+          "Specialist deleted. Ops/tax archive retained for admin; financial records kept.",
+      };
     }
     const payloadRaw = formData.get("payload") as string;
     if (!payloadRaw) return { success: false, error: "Missing payload." };

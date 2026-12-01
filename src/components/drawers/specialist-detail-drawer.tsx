@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router";
 import useSWR from "swr";
 import { useRevalidator } from "react-router";
 import { toast } from "sonner";
@@ -7,16 +8,21 @@ import axiosAuth from "../../helper/axios";
 import { useAdminT } from "../../store/locale/locale";
 import type { Specialist } from "../../types/specialist/specialist";
 import type { UsersDataType } from "../../types/user/user";
+import type { SpecialistAdminStatsResponse } from "../../types/specialist/marketplace-analytics";
 import { UserDetailDrawer } from "./user-detail-drawer";
 import { ButtonComponent } from "../form/button";
-import { AdminConfirmWrapper } from "../wrapper/wrapper";
+import { ConfirmDialog } from "../ui/confirm-dialog";
 import ButtonCloseDrawer from "../ui/button-close-drawer";
 import { SpecialistStatusBadge } from "../specialists/specialist-status-badge";
-import { DEFAULT_AVATAR, getCountryName, getLanguageName, trustTierLabel, type TrustTierValue } from "../specialists/constants";
-import { resolvePayoutRail } from "../specialists/payout-rail";
+import {
+  DEFAULT_AVATAR,
+  formatPrice,
+  getCountryName,
+  getLanguageName,
+} from "../specialists/constants";
 import { PsychotypeBadge } from "../ui/psychotypeBadge";
 
-type DrawerTab = "directory" | "account";
+type DrawerTab = "directory" | "analytics" | "account";
 
 interface Props {
   specialist: Specialist;
@@ -32,9 +38,24 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
   const revalidator = useRevalidator();
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<DrawerTab>("directory");
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [revealedPassword, setRevealedPassword] = useState<string | null>(null);
+  const [referralDraft, setReferralDraft] = useState("");
+  const [attachReferralOpen, setAttachReferralOpen] = useState(false);
+  const [localReferrer, setLocalReferrer] = useState<{
+    _id: string;
+    name: string;
+  } | null>(
+    specialist.referred_by_specialist
+      ? {
+          _id: specialist.referred_by_specialist._id,
+          name: specialist.referred_by_specialist.name,
+        }
+      : specialist.referred_by_specialist_id
+        ? { _id: specialist.referred_by_specialist_id, name: specialist.referred_by_specialist_id }
+        : null,
+  );
   const linkedUserId = specialist.user_id?.trim() || null;
-  const payoutRail = resolvePayoutRail(specialist);
-  const payoutMethod = specialist.payout_method ?? "none";
 
   const {
     data: linkedUserResponse,
@@ -45,6 +66,13 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
     fetcher,
     { revalidateOnFocus: false },
   );
+
+  const { data: statsResponse, isLoading: statsLoading } = useSWR<SpecialistAdminStatsResponse>(
+    `/api/v1/specialists/${specialist._id}/admin/stats`,
+    fetcher,
+    { revalidateOnFocus: false },
+  );
+  const stats = statsResponse?.data ?? null;
 
   const linkedUser = linkedUserResponse?.data ?? null;
 
@@ -73,26 +101,67 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
       });
     }, specialist.isActive === false ? t("specialists.detail.activated") : t("specialists.detail.deactivated"));
 
-  const setKyc = (kyc_status: string) =>
-    run(async () => {
-      await axiosAuth.patch(`/api/v1/specialists/${specialist._id}/kyc-status`, {
-        kyc_status,
-      });
-    }, t("specialists.detail.kycUpdated"));
-
-  const setTrustTier = (trust_tier: TrustTierValue) =>
-    run(async () => {
-      await axiosAuth.patch(`/api/v1/specialists/${specialist._id}/trust-tier`, {
-        trust_tier,
-      });
-    }, `Trust tier set to ${trust_tier}`);
-
   const deleteSpecialist = () =>
     run(async () => {
       await axiosAuth.delete(`/api/v1/specialists/${specialist._id}`);
+      setDeleteOpen(false);
       onDeleted();
       onClose();
-    }, t("specialists.detail.deleted"));
+    }, t("specialists.detail.deleted") || "Specialist deleted");
+
+  const confirmAttachReferral = () => {
+    const code = referralDraft.trim().toUpperCase();
+    if (!code) return;
+    void run(async () => {
+      const res = await axiosAuth.post<{
+        data?: {
+          referred_by_specialist?: { _id: string; name: string } | null;
+          referred_by_specialist_id?: string;
+        };
+      }>(`/api/v1/specialists/${specialist._id}/attach-referral`, {
+        referral_code: code,
+      });
+      const ref = res.data?.data?.referred_by_specialist;
+      if (ref?._id) {
+        setLocalReferrer({ _id: ref._id, name: ref.name });
+      } else if (res.data?.data?.referred_by_specialist_id) {
+        setLocalReferrer({
+          _id: res.data.data.referred_by_specialist_id,
+          name: res.data.data.referred_by_specialist_id,
+        });
+      }
+      setReferralDraft("");
+      setAttachReferralOpen(false);
+    }, t("specialists.detail.attachReferralSuccess"));
+  };
+
+  const resendCredentials = () =>
+    run(async () => {
+      const res = await axiosAuth.post<{
+        data?: { temp_password?: string | null; invite_delivery_status?: string };
+      }>(`/api/v1/specialists/${specialist._id}/resend-credentials`);
+      const temp = res.data?.data?.temp_password;
+      if (temp) setRevealedPassword(temp);
+    }, t("specialists.detail.credentialsResent"));
+
+  const revealTempPassword = () =>
+    run(async () => {
+      const res = await axiosAuth.post<{
+        data?: { temp_password?: string };
+      }>(`/api/v1/specialists/${specialist._id}/reveal-temp-password`);
+      setRevealedPassword(res.data?.data?.temp_password ?? null);
+    }, t("specialists.detail.tempPasswordRevealed"));
+
+  const setPortalPassword = () => {
+    const next = window.prompt(t("specialists.detail.setPasswordPrompt"));
+    if (!next?.trim()) return;
+    void run(async () => {
+      await axiosAuth.patch(`/api/v1/specialists/${specialist._id}/set-password`, {
+        password: next.trim(),
+      });
+      setRevealedPassword(null);
+    }, t("specialists.detail.passwordSet"));
+  };
 
   const services = specialist.services ?? [];
   const countries = specialist.countries ?? [];
@@ -126,12 +195,6 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                 {specialist.portal_enabled ? (
                   <SpecialistStatusBadge variant="portal">Portal</SpecialistStatusBadge>
                 ) : null}
-                <span className="rounded-full bg-admin-bg px-2 py-0.5 text-[10px] font-bold uppercase text-admin-text-dim">
-                  KYC: {specialist.kyc_status ?? "none"}
-                </span>
-                <span className="rounded-full bg-admin-primary/15 px-2 py-0.5 text-[10px] font-bold uppercase text-admin-primary">
-                  {trustTierLabel(specialist.trust_tier)}
-                </span>
               </div>
               {linkedUser ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -147,15 +210,18 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
         </div>
 
         <div className="flex gap-1 border-b border-admin-border/40 bg-admin-bg/20 p-2">
-          {([
-            { id: "directory" as const, label: t("specialists.detail.directoryProfile") },
-            { id: "account" as const, label: t("specialists.detail.portalAccount") },
-          ]).map((item) => (
+          {(
+            [
+              { id: "directory" as const, label: t("specialists.detail.directoryProfile") },
+              { id: "analytics" as const, label: t("specialists.detail.analytics") },
+              { id: "account" as const, label: t("specialists.detail.portalAccount") },
+            ] as const
+          ).map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex-1 rounded-lg px-3 py-2 text-[11px] font-bold uppercase tracking-wide transition-colors ${
+              className={`flex-1 rounded-lg px-2 py-2 text-[10px] font-bold uppercase tracking-wide transition-colors sm:px-3 sm:text-[11px] ${
                 tab === item.id
                   ? "bg-admin-primary text-admin-bg"
                   : "text-admin-text-dim hover:bg-admin-panel/60 hover:text-admin-text"
@@ -178,45 +244,35 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                     <dd className="font-mono text-admin-text">{specialist.invite_code || "—"}</dd>
                   </div>
                   <div>
+                    <dt className="text-admin-text-muted">{t("specialists.detail.theirReferralCode")}</dt>
+                    <dd className="font-mono text-admin-primary">
+                      {specialist.referral_code || "—"}
+                    </dd>
+                  </div>
+                  <div>
                     <dt className="text-admin-text-muted">Portal email</dt>
                     <dd className="truncate text-admin-text">{specialist.portal_user_email || "—"}</dd>
                   </div>
-                  <div>
-                    <dt className="text-admin-text-muted">Linked user</dt>
-                    <dd className="font-mono text-admin-text">{linkedUserId || t("specialists.detail.notLinked")}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-admin-text-muted">Stripe</dt>
-                    <dd className="font-mono text-admin-text">
-                      {specialist.stripe_connect_account_id
-                        ? `…${specialist.stripe_connect_account_id.slice(-8)}`
-                        : t("specialists.detail.notLinked")}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-admin-text-muted">{t("specialists.editor.payoutRail")}</dt>
-                    <dd className="text-admin-text">
-                      <SpecialistStatusBadge
-                        variant={payoutRail === "connect" ? "rail-connect" : "rail-platform"}
-                      >
-                        {payoutRail === "connect" ? "Connect" : "Platform"}
-                      </SpecialistStatusBadge>
-                      <span className="ml-2 text-admin-text-dim">
-                        {payoutMethod !== "none" ? payoutMethod : "—"}
-                      </span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-admin-text-muted">Monthly limit</dt>
-                    <dd className="text-admin-text">{specialist.monthly_client_limit ?? 10}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-admin-text-muted">Trust tier</dt>
-                    <dd className="text-admin-text">
-                      {trustTierLabel(specialist.trust_tier)}
-                      {specialist.reserve_pct != null ? ` · ${specialist.reserve_pct}% reserve` : ""}
-                    </dd>
-                  </div>
+                  {specialist.portal_enabled ? (
+                    <div className="col-span-2">
+                      <dt className="text-admin-text-muted">{t("specialists.detail.inviteDelivery")}</dt>
+                      <dd className="text-admin-text">
+                        {specialist.invite_delivery_status === "deferred"
+                          ? t("specialists.detail.inviteDeferred")
+                          : specialist.invite_delivery_status ?? "—"}
+                        {specialist.must_change_password ? (
+                          <span className="ml-2 text-[10px] font-bold uppercase text-amber-300">
+                            {t("specialists.detail.mustChangePassword")}
+                          </span>
+                        ) : null}
+                      </dd>
+                      {specialist.invite_delivery_status === "deferred" ? (
+                        <p className="mt-1 text-[11px] text-admin-text-dim">
+                          {t("specialists.detail.inviteDeferredHint")}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div>
                     <dt className="text-admin-text-muted">Order</dt>
                     <dd className="text-admin-text">{specialist.order ?? 0}</dd>
@@ -235,21 +291,80 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                 </section>
               ) : null}
 
+              <section>
+                <h3 className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
+                  {t("specialists.detail.referralSection")}
+                </h3>
+                {localReferrer ? (
+                  <div className="mt-2 rounded-xl border border-admin-primary/25 bg-admin-primary/10 px-3.5 py-3">
+                    <p className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
+                      {t("specialists.detail.referredBy")}
+                    </p>
+                    <p className="mt-1 text-sm font-semibold text-admin-text">
+                      {localReferrer.name}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-2 space-y-3 rounded-xl border border-admin-border/50 bg-admin-bg/30 p-3.5">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-admin-text">
+                        {t("specialists.detail.noReferrerYet")}
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-admin-text-muted">
+                        {t("specialists.detail.attachReferralHint")}
+                      </p>
+                    </div>
+                    <label className="block space-y-1.5">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
+                        {t("specialists.editor.referralCode")}
+                      </span>
+                      <input
+                        value={referralDraft}
+                        onChange={(e) => setReferralDraft(e.target.value.toUpperCase())}
+                        placeholder="GZ12345678"
+                        disabled={busy}
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-lg border border-admin-border bg-admin-bg/60 px-3 py-2.5 font-mono text-sm tracking-wider text-admin-text outline-none placeholder:text-admin-text-muted focus:border-admin-primary"
+                      />
+                    </label>
+                    <ButtonComponent
+                      variant="oracle"
+                      size="sm"
+                      disabled={busy || !referralDraft.trim()}
+                      onClick={() => setAttachReferralOpen(true)}
+                    >
+                      {t("specialists.detail.attachReferral")}
+                    </ButtonComponent>
+                  </div>
+                )}
+              </section>
+
               {services.length ? (
                 <section>
                   <h3 className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">Services</h3>
                   <ul className="mt-2 space-y-2">
-                    {services.map((s) => (
+                    {services.map((s, i) => (
                       <li
-                        key={s.title}
+                        key={`${s.title}-${i}`}
                         className="rounded-lg border border-admin-border/40 bg-admin-bg/40 px-3 py-2 text-xs"
                       >
                         <span className="font-semibold text-admin-text">{s.title}</span>
+                        {s.featured ? (
+                          <span className="ml-2 rounded bg-admin-primary/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-admin-primary">
+                            Featured
+                          </span>
+                        ) : null}
                         <span className="text-admin-text-dim">
                           {" "}
                           · {s.duration_minutes}m
-                          {s.price_cents ? ` · €${(s.price_cents / 100).toFixed(2)}` : ""}
+                          {s.price_cents
+                            ? ` · ${(s.currency ?? "eur").toUpperCase()} ${(s.price_cents / 100).toFixed(2)}`
+                            : ""}
                         </span>
+                        {s.description ? (
+                          <p className="mt-1 text-admin-text-muted">{s.description}</p>
+                        ) : null}
                       </li>
                     ))}
                   </ul>
@@ -279,63 +394,169 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                 </section>
               ) : null}
 
-              {(specialist.legal_name || specialist.tax_id) && (
+              {specialist.portal_enabled ? (
                 <section>
-                  <h3 className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">Compliance</h3>
-                  <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                    {specialist.legal_name ? (
-                      <div>
-                        <dt className="text-admin-text-muted">Legal name</dt>
-                        <dd className="text-admin-text">{specialist.legal_name}</dd>
-                      </div>
+                  <h3 className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
+                    {t("specialists.detail.portalCredentials")}
+                  </h3>
+                  <div className="mt-2 flex flex-col gap-2">
+                    <ButtonComponent variant="secondary" size="sm" disabled={busy} onClick={resendCredentials}>
+                      {t("specialists.detail.resendCredentials")}
+                    </ButtonComponent>
+                    <ButtonComponent variant="secondary" size="sm" disabled={busy} onClick={revealTempPassword}>
+                      {t("specialists.detail.revealTempPassword")}
+                    </ButtonComponent>
+                    <ButtonComponent variant="oracle" size="sm" disabled={busy} onClick={setPortalPassword}>
+                      {t("specialists.detail.setPassword")}
+                    </ButtonComponent>
+                    {revealedPassword ? (
+                      <p className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 font-mono text-xs text-amber-100">
+                        {t("specialists.detail.tempPasswordLabel")}: {revealedPassword}
+                      </p>
                     ) : null}
-                    {specialist.tax_id ? (
-                      <div>
-                        <dt className="text-admin-text-muted">Tax ID</dt>
-                        <dd className="font-mono text-admin-text">{specialist.tax_id}</dd>
-                      </div>
-                    ) : null}
-                  </dl>
+                  </div>
                 </section>
-              )}
+              ) : null}
 
               {!linkedUserId ? (
                 <div className="rounded-xl border border-dashed border-admin-border/60 bg-admin-bg/30 p-4 text-center">
                   <p className="text-xs text-admin-text-dim">
-                    No portal user linked. Enable portal access to view psychotype, progression, and full account controls.
+                    {t("specialists.detail.noPortalLinked")}
                   </p>
                   <ButtonComponent variant="oracle" size="sm" className="mt-3" onClick={onEdit}>
-                    Enable / edit portal
+                    {t("specialists.detail.enableEditPortal")}
                   </ButtonComponent>
                 </div>
               ) : (
                 <ButtonComponent variant="secondary" size="sm" onClick={() => setTab("account")}>
-                  View full portal account →
+                  {t("specialists.detail.viewPortalAccount")}
                 </ButtonComponent>
               )}
             </div>
-          ) : linkedUserLoading ? (
-            <div className="flex h-48 items-center justify-center">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-admin-primary border-t-transparent" />
-            </div>
-          ) : linkedUserError || !linkedUser ? (
+          ) : null}
+
+          {tab === "analytics" ? (
             <div className="space-y-4 p-5">
-              <div className="rounded-xl border border-admin-error/30 bg-admin-error/5 p-4 text-center">
-                <p className="text-sm text-admin-error">
-                  {linkedUserId
-                    ? "Could not load linked portal account."
-                    : "This specialist has no linked portal user yet."}
-                </p>
-              </div>
-              {!linkedUserId ? (
-                <ButtonComponent variant="oracle" size="sm" onClick={onEdit}>
-                  Enable portal access
-                </ButtonComponent>
-              ) : null}
+              {statsLoading ? (
+                <div className="flex h-32 items-center justify-center">
+                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-admin-primary border-t-transparent" />
+                </div>
+              ) : !stats ? (
+                <p className="text-sm text-admin-text-dim">{t("specialists.detail.statsFailed")}</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-xl border border-admin-border/50 bg-admin-bg/30 p-3">
+                      <p className="text-[10px] uppercase text-admin-text-muted">
+                        {t("specialists.overview.kpi.gmv")}
+                      </p>
+                      <p className="mt-1 font-mono text-lg font-bold text-admin-text">
+                        {formatPrice(stats.summary.gmvCents, "EUR")}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-admin-border/50 bg-admin-bg/30 p-3">
+                      <p className="text-[10px] uppercase text-admin-text-muted">
+                        {t("specialists.overview.kpi.bookings")}
+                      </p>
+                      <p className="mt-1 font-mono text-lg font-bold text-admin-text">
+                        {stats.summary.bookingsTotal}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-admin-border/50 bg-admin-bg/30 p-3">
+                      <p className="text-[10px] uppercase text-admin-text-muted">
+                        {t("specialists.overview.kpi.avgRating")}
+                      </p>
+                      <p className="mt-1 font-mono text-lg font-bold text-admin-text">
+                        {stats.summary.avgRating != null
+                          ? stats.summary.avgRating.toFixed(1)
+                          : "—"}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-admin-border/50 bg-admin-bg/30 p-3">
+                      <p className="text-[10px] uppercase text-admin-text-muted">
+                        {t("specialists.detail.disputeRate")}
+                      </p>
+                      <p className="mt-1 font-mono text-lg font-bold text-admin-text">
+                        {(stats.summary.disputeRate90d * 100).toFixed(0)}%
+                      </p>
+                    </div>
+                  </div>
+
+                  {stats.readiness ? (
+                    <section>
+                      <h3 className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
+                        {t("specialists.detail.readiness")}
+                      </h3>
+                      <p className="mt-1 text-xs text-admin-text-dim">
+                        {t("specialists.detail.openSlots", {
+                          n: stats.readiness.open_slots_next_14,
+                        })}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {(stats.readiness.issues ?? []).length === 0 ? (
+                          <SpecialistStatusBadge variant="active">
+                            {t("specialists.detail.healthy")}
+                          </SpecialistStatusBadge>
+                        ) : (
+                          stats.readiness.issues.map((issue) => (
+                            <SpecialistStatusBadge key={issue} variant="inactive">
+                              {issue}
+                            </SpecialistStatusBadge>
+                          ))
+                        )}
+                      </div>
+                    </section>
+                  ) : null}
+
+                  {stats.lastBooking ? (
+                    <section>
+                      <h3 className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
+                        {t("specialists.detail.lastBooking")}
+                      </h3>
+                      <p className="mt-1 text-xs text-admin-text">
+                        {stats.lastBooking.status} ·{" "}
+                        {formatPrice(stats.lastBooking.total_charge_cents, "EUR")}
+                      </p>
+                    </section>
+                  ) : null}
+
+                  <div className="flex flex-wrap gap-2">
+                    <Link
+                      to="/specialists/booking"
+                      className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-200"
+                    >
+                      {t("specialists.detail.manageHours")}
+                    </Link>
+                  </div>
+                </>
+              )}
             </div>
-          ) : (
-            <UserDetailDrawer user={linkedUser} onClose={onClose} embedded />
-          )}
+          ) : null}
+
+          {tab === "account" ? (
+            linkedUserLoading ? (
+              <div className="flex h-48 items-center justify-center">
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-admin-primary border-t-transparent" />
+              </div>
+            ) : linkedUserError || !linkedUser ? (
+              <div className="space-y-4 p-5">
+                <div className="rounded-xl border border-admin-error/30 bg-admin-error/5 p-4 text-center">
+                  <p className="text-sm text-admin-error">
+                    {linkedUserId
+                      ? t("specialists.detail.loadAccountFailed")
+                      : t("specialists.detail.noPortalUser")}
+                  </p>
+                </div>
+                {!linkedUserId ? (
+                  <ButtonComponent variant="oracle" size="sm" onClick={onEdit}>
+                    {t("specialists.detail.enablePortal")}
+                  </ButtonComponent>
+                ) : null}
+              </div>
+            ) : (
+              <UserDetailDrawer user={linkedUser} onClose={onClose} embedded />
+            )
+          ) : null}
         </div>
 
         {tab === "directory" ? (
@@ -348,59 +569,46 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                 {specialist.isActive === false ? t("specialists.detail.activate") : t("specialists.detail.deactivate")}
               </ButtonComponent>
             </div>
-            <div className="grid grid-cols-4 gap-2">
-              {(["none", "pending", "verified", "rejected"] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  disabled={busy || specialist.kyc_status === k}
-                  onClick={() => setKyc(k)}
-                  className="rounded-lg border border-admin-border px-2 py-1.5 text-[10px] font-bold uppercase text-admin-text-dim hover:border-admin-primary/40 disabled:opacity-40"
-                >
-                  {k}
-                </button>
-              ))}
-            </div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim pt-1">
-              Payout trust tier
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {(["T0", "T1", "T2"] as const).map((tier) => (
-                <button
-                  key={tier}
-                  type="button"
-                  disabled={busy || (specialist.trust_tier ?? "T0") === tier}
-                  onClick={() => setTrustTier(tier)}
-                  title={
-                    tier === "T0"
-                      ? "10% reserve · 5d clearance"
-                      : tier === "T1"
-                        ? "5% reserve · 1d clearance"
-                        : "2% reserve · same-day clearance"
-                  }
-                  className={`rounded-lg border px-2 py-2 text-[10px] font-bold uppercase transition-colors disabled:opacity-40 ${
-                    (specialist.trust_tier ?? "T0") === tier
-                      ? "border-admin-primary bg-admin-primary/15 text-admin-primary"
-                      : "border-admin-border text-admin-text-dim hover:border-admin-primary/40"
-                  }`}
-                >
-                  {tier}
-                </button>
-              ))}
-            </div>
-            <AdminConfirmWrapper
-              title="Delete specialist?"
-              description="Permanently removes this specialist from the directory."
-              onConfirm={deleteSpecialist}
+            <ButtonComponent
               variant="danger"
+              size="sm"
+              disabled={busy}
+              className="w-full"
+              onClick={() => setDeleteOpen(true)}
             >
-              <ButtonComponent variant="danger" size="sm" disabled={busy} className="w-full">
-                Delete specialist
-              </ButtonComponent>
-            </AdminConfirmWrapper>
+              Delete specialist
+            </ButtonComponent>
           </div>
         ) : null}
       </div>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete specialist?"
+        message={`Remove ${specialist.name} from the directory and portal. Client notes, profile, and login are deleted. Bookings/payouts stay for accounting; a redacted admin archive is kept (tax/ops — legal obligation & dispute defense).`}
+        confirmLabel="Delete permanently"
+        variant="danger"
+        loading={busy}
+        onCancel={() => {
+          if (!busy) setDeleteOpen(false);
+        }}
+        onConfirm={() => void deleteSpecialist()}
+      />
+
+      <ConfirmDialog
+        open={attachReferralOpen}
+        title={t("specialists.detail.attachReferralTitle")}
+        message={t("specialists.detail.attachReferralConfirm", {
+          code: referralDraft.trim().toUpperCase() || "—",
+        })}
+        confirmLabel={t("specialists.detail.attachReferral")}
+        variant="primary"
+        loading={busy}
+        onCancel={() => {
+          if (!busy) setAttachReferralOpen(false);
+        }}
+        onConfirm={() => confirmAttachReferral()}
+      />
     </div>,
     document.body,
   );

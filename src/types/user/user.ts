@@ -84,6 +84,9 @@ export interface UserDataType {
   subscriptionProvider?: "revenuecat" | "stripe" | "apple" | "admin" | "none";
   subscriptionExpiresAt?: string;
   stripe_subscription_id?: string;
+  app_trial_ends_at?: string | null;
+  ai_daily_message_limit?: number | null;
+  ai_quota_exempt?: boolean;
   tasksCompletedThisWeek: number;
   taskLimitReset: Date;
 
@@ -94,9 +97,18 @@ export interface UserDataType {
 
   role: "admin" | "moderator" | "user" | "specialist";
   avatar_url?: string;
+  /** @deprecated Cluster id alias from API (never a raw IP). */
   signup_ip?: string;
+  signup_ip_cluster?: string;
   /** ISO country inferred from signup IP (systemic), separate from profile.country. */
   signup_ip_country?: string;
+  pain_themes?: string[];
+  onboardingLetter?: {
+    whyNow?: string;
+    becomeInOneYear?: string;
+    lifeIfAchieved?: string;
+    answeredAt?: string;
+  };
 
   password: string;
   passwordConfirm?: string;

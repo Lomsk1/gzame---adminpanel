@@ -41,6 +41,7 @@ import { GeoDirectoryFilter } from "../../components/geo/GeoDirectoryFilter";
 import { applyGeoCountryFilter } from "../../features/stats/geo-filter";
 import { MetricGlossary } from "../../components/admin/metric-glossary";
 import { PsychotypeByCountryCard } from "../../components/users/psychotype-by-country-card";
+import { PainThemesByCountryCard } from "../../components/users/pain-themes-by-country-card";
 import { formatDeltaPct, seriesDeltaPct } from "../../lib/kpi-delta";
 
 const SAVED_VIEWS: Array<{ id: string; params: Record<string, string> }> = [
@@ -420,6 +421,7 @@ export default function UsersPage() {
                                             />
                                         </div>
                                         <PsychotypeByCountryCard onDrill={drillPsychoCountry} />
+                                        <PainThemesByCountryCard />
                                     </div>
                                     <div className="col-span-12 min-w-0 lg:col-span-4">
                                         <GeoDirectoryFilter

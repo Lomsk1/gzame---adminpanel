@@ -29,7 +29,7 @@ export const DirectiveModal = ({ isOpen, onClose, recipient }: DirectiveModalPro
         const toastId = toast.loading("TRANSMITTING_SIGNAL...");
 
         try {
-            await axiosAuth.post("/api/v1/notification", {
+            const res = await axiosAuth.post("/api/v1/notification", {
                 user_id: recipient.id,
                 sender_id: adminUser?._id,
                 content: message.trim(),
@@ -38,10 +38,30 @@ export const DirectiveModal = ({ isOpen, onClose, recipient }: DirectiveModalPro
                 actionUrl: "/notifications",
             });
 
-            toast.success("SIGNAL_BROADCAST_COMPLETE", {
-                id: toastId,
-                description: `Directive pushed to ${recipient.nickname}`
-            });
+            const payload = res.data as {
+                push?: { sent?: number; failed?: number };
+                pushStatus?: string;
+                pushWarning?: string;
+            };
+            const sent = Number(payload.push?.sent ?? 0);
+            const failed = Number(payload.push?.failed ?? 0);
+            const pushWarning = payload.pushWarning;
+
+            if (sent > 0) {
+                toast.success("SIGNAL_BROADCAST_COMPLETE", {
+                    id: toastId,
+                    description: `Push delivered to ${recipient.nickname} (${sent} device(s))`,
+                });
+            } else {
+                toast.warning("IN_APP_SAVED_PUSH_FAILED", {
+                    id: toastId,
+                    description:
+                        pushWarning ||
+                        (failed > 0
+                            ? `Saved for ${recipient.nickname}, but push failed (${failed}).`
+                            : `Saved for ${recipient.nickname}, but no push token is registered.`),
+                });
+            }
             setMessage("");
             onClose();
             // eslint-disable-next-line @typescript-eslint/no-explicit-any

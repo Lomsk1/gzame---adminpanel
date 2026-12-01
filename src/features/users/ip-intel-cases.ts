@@ -28,7 +28,7 @@ export function saveIpCase(entry: IpIntelCase): void {
 
 export function downloadIpClustersCsv(rows: SignupIpCluster[]): void {
   const header = [
-    "ip",
+    "cluster_id",
     "count",
     "active",
     "blocked",
@@ -45,7 +45,7 @@ export function downloadIpClustersCsv(rows: SignupIpCluster[]): void {
     header.join(","),
     ...rows.map((r) =>
       [
-        r.ip,
+        r.clusterId ?? r.ip,
         r.count,
         r.activeCount,
         r.blockedCount,
@@ -69,9 +69,10 @@ export function downloadIpClustersCsv(rows: SignupIpCluster[]): void {
 }
 
 export function buildInvestigationPack(cluster: SignupIpCluster, note?: string): string {
+  const clusterId = cluster.clusterId ?? cluster.ip;
   return [
-    `IP investigation pack`,
-    `IP: ${cluster.ip}`,
+    `Signup IP cluster investigation pack`,
+    `Cluster: ${clusterId}`,
     `Accounts: ${cluster.count} (A${cluster.activeCount}/I${cluster.inactiveCount}/B${cluster.blockedCount})`,
     `Flags: ${cluster.flags.join(", ") || "none"}`,
     `Earliest: ${cluster.earliestSignup}`,
@@ -79,7 +80,7 @@ export function buildInvestigationPack(cluster: SignupIpCluster, note?: string):
     `Nicknames: ${cluster.nicknames.join(", ")}`,
     `Emails: ${cluster.emails.join(", ")}`,
     note ? `Note: ${note}` : "",
-    `Users filter: /users?signup_ip=${encodeURIComponent(cluster.ip)}`,
+    `Users filter: /users?signup_ip=${encodeURIComponent(clusterId)}`,
     `Moderation: /moderation`,
   ]
     .filter(Boolean)

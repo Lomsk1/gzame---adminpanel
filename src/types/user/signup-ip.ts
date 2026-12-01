@@ -6,7 +6,9 @@ export type SignupIpFlag =
   | "FRESH_BURST";
 
 export type SignupIpCluster = {
+  /** Short hash prefix (cluster id). Legacy field name kept for older UI. */
   ip: string;
+  clusterId?: string;
   count: number;
   activeCount: number;
   blockedCount: number;
@@ -52,7 +54,9 @@ export type SignupIpPeerUser = {
   isSubscribed?: boolean;
   created_at: string;
   role?: string;
+  /** @deprecated Cluster id alias from API. */
   signup_ip?: string;
+  signup_ip_cluster?: string;
 };
 
 export type SignupIpPeersResponse = {

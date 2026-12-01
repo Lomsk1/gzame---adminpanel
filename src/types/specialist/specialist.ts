@@ -28,6 +28,8 @@ export interface Specialist {
   isActive?: boolean;
   portal_enabled?: boolean;
   invite_code?: string;
+  /** Stable code this specialist shares to recruit other specialists. */
+  referral_code?: string;
   suggested_spheres?: string[];
   /** Admin: see all client Life Map spheres + custom areas regardless of share. */
   full_client_access?: boolean;
@@ -40,6 +42,8 @@ export interface Specialist {
     duration_minutes: number;
     price_cents?: number;
     currency?: string;
+    description?: string;
+    featured?: boolean;
   }[];
   monthly_client_limit?: number;
   /** ISO 3166-1 alpha-2 country codes. */
@@ -48,6 +52,8 @@ export interface Specialist {
   languages?: string[];
   user_id?: string;
   portal_user_email?: string;
+  invite_delivery_status?: string | null;
+  must_change_password?: boolean;
   stripe_connect_account_id?: string;
   booking_availability?: {
     timezone?: string;
@@ -57,6 +63,7 @@ export interface Specialist {
     weekly?: Array<{ day: number; enabled: boolean; start: string; end: string }>;
   };
   booking_blocked_ranges?: Array<{ start: string; end: string; reason?: string }>;
+  /** @deprecated Always treat as true — every specialist can recruit. */
   is_ambassador?: boolean;
   ambassador_country_code?: string;
   ambassador_referral_code?: string;

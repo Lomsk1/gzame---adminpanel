@@ -86,7 +86,7 @@ export default function AiMemoryPage() {
         </GlassCard>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <StatCard title={t("aiMemory.stats.embedCalls")} value={String(embedCalls)} color="bg-admin-primary" />
         <StatCard title={t("aiMemory.stats.activeMemories")} value={String(totalMemories)} color="bg-admin-success" />
         <StatCard
@@ -94,7 +94,21 @@ export default function AiMemoryPage() {
           value={((stats?.embeddings.totalChars ?? 0) / 1000).toFixed(1) + "k"}
           color="bg-admin-accent"
         />
+        <StatCard
+          title={t("aiUsage.kpi.cost")}
+          value={
+            stats?.embeddings.costUsd != null
+              ? stats.embeddings.costUsd < 0.01
+                ? `$${stats.embeddings.costUsd.toFixed(4)}`
+                : `$${stats.embeddings.costUsd.toFixed(2)}`
+              : "—"
+          }
+          color="bg-admin-warning"
+        />
       </div>
+      {stats?.embeddings.note ? (
+        <p className="text-[11px] text-admin-text-muted -mt-4">{stats.embeddings.note}</p>
+      ) : null}
 
       {stats && stats.memoriesIndexedByKind.length > 0 && (
         <GlassCard className="p-6">

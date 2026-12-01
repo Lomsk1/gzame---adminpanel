@@ -1,8 +1,17 @@
 ﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
-import { Bell, CalendarClock, Copy, Loader2, Radio, RefreshCw, Send, Users, XCircle } from "lucide-react";
+import { Bell, CalendarClock, Copy, Loader2, Radio, RefreshCw, Search, Send, Users, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { AdminBadge, AdminButton, AdminCard, AdminPageHeader, AdminPageShell } from "../../components/admin";
+import {
+  AdminBadge,
+  AdminButton,
+  AdminCard,
+  AdminInput,
+  AdminPageHeader,
+  AdminPageShell,
+  AdminSelect,
+  AdminTextarea,
+} from "../../components/admin";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import axiosAuth from "../../helper/axios";
 import { adminErrorMessage } from "../../helper/admin-error";
@@ -12,6 +21,7 @@ import type { AdminMessages } from "../../i18n/translations";
 type Priority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 type CampaignStatus = "scheduled" | "sending" | "sent" | "cancelled" | "failed";
 type Subscription = "any" | "subscribed" | "free";
+type AudienceKind = "users" | "specialists" | "all";
 
 const TYPES = [
   "SYSTEM_DIRECTIVE",
@@ -38,10 +48,23 @@ const SUGGESTED_ACTION_URL: Record<NotificationType, string> = {
   LEVEL_UP: "/quests",
 };
 
+const SPECIALIST_INBOX_URL = "/specialist/notifications";
+
+function suggestedActionUrl(type: NotificationType, audience: AudienceKind) {
+  if (audience === "specialists") return SPECIALIST_INBOX_URL;
+  return SUGGESTED_ACTION_URL[type];
+}
+
+function defaultActionFallback(audience: AudienceKind) {
+  return audience === "specialists" ? SPECIALIST_INBOX_URL : "/notifications";
+}
+
 const PSYCHOTYPES = ["STALKER", "WARRIOR", "SHAMAN", "ARCHITECT", "SPARK", "ANOMALY", "PENDING"] as const;
 const LANGUAGES = ["en", "ka", "ru", "ja"] as const;
 
 type Segment = {
+  audience: AudienceKind;
+  targetIds: string[];
   psychotypes: string[];
   languages: string[];
   countries: string[];
@@ -54,8 +77,18 @@ type Segment = {
 type Preview = {
   total: number;
   pushReachable: number;
-  sample: Array<{ _id: string; nickname?: string; psychotype?: string; currentLevel?: number; language?: string; isSubscribed?: boolean }>;
+  sample: Array<{
+    _id: string;
+    nickname?: string;
+    psychotype?: string;
+    currentLevel?: number;
+    language?: string;
+    isSubscribed?: boolean;
+    kind?: "user" | "specialist";
+  }>;
 };
+
+type LookupHit = { id: string; label: string; email?: string; kind: "user" | "specialist" };
 
 type Campaign = {
   _id: string;
@@ -78,7 +111,14 @@ type Campaign = {
 
 type CampaignList = { total: number; page: number; pages: number; upcoming: number; data: Campaign[] };
 
-const EMPTY_SEGMENT: Segment = { psychotypes: [], languages: [], countries: [], subscription: "any" };
+const EMPTY_SEGMENT: Segment = {
+  audience: "users",
+  targetIds: [],
+  psychotypes: [],
+  languages: [],
+  countries: [],
+  subscription: "any",
+};
 const tk = (key: string) => key as keyof AdminMessages;
 const STATUS_TONE: Record<CampaignStatus, "info" | "warning" | "success" | "default" | "error"> = {
   scheduled: "info",
@@ -121,6 +161,11 @@ export function BroadcastWorkspace({
   const [actionUrl, setActionUrl] = useState(SUGGESTED_ACTION_URL.SYSTEM_DIRECTIVE);
   const [segment, setSegment] = useState<Segment>(EMPTY_SEGMENT);
   const [countriesText, setCountriesText] = useState("");
+  const [targetSpecific, setTargetSpecific] = useState(false);
+  const [targetIdDraft, setTargetIdDraft] = useState("");
+  const [emailQuery, setEmailQuery] = useState("");
+  const [lookupHits, setLookupHits] = useState<LookupHit[]>([]);
+  const [lookupLoading, setLookupLoading] = useState(false);
   const [schedule, setSchedule] = useState<"now" | "later">("now");
   const [scheduledFor, setScheduledFor] = useState(() => localInputValue(new Date(Date.now() + 3_600_000)));
 
@@ -137,12 +182,14 @@ export function BroadcastWorkspace({
   const effectiveSegment = useMemo<Segment>(
     () => ({
       ...segment,
+      // Specific IDs only apply when the optional targeting mode is on.
+      targetIds: targetSpecific ? segment.targetIds : [],
       countries: countriesText
         .split(/[\s,]+/)
         .map((c) => c.trim().toUpperCase())
         .filter((c) => /^[A-Z]{2}$/.test(c)),
     }),
-    [segment, countriesText],
+    [segment, countriesText, targetSpecific],
   );
   const segmentKey = JSON.stringify(effectiveSegment);
 
@@ -199,10 +246,21 @@ export function BroadcastWorkspace({
 
   const scheduledDate = schedule === "later" ? new Date(scheduledFor) : null;
   const scheduleInvalid = schedule === "later" && (!scheduledDate || Number.isNaN(scheduledDate.getTime()) || scheduledDate.getTime() < Date.now());
-  const canSend = content.trim().length >= 3 && title.trim().length > 0 && !scheduleInvalid && (preview?.total ?? 0) > 0;
+  const activeTargetIds = targetSpecific ? segment.targetIds : [];
+  const canSend =
+    content.trim().length >= 3 &&
+    title.trim().length > 0 &&
+    !scheduleInvalid &&
+    (preview?.total ?? 0) > 0 &&
+    (!targetSpecific || activeTargetIds.length > 0);
 
   const audienceSummary = useMemo(() => {
-    const parts: string[] = [];
+    const parts: string[] = [
+      t(tk(`broadcast.campaign.audienceKind.${effectiveSegment.audience}`)),
+    ];
+    if (effectiveSegment.targetIds.length) {
+      parts.push(t("broadcast.campaign.targetCount", { count: effectiveSegment.targetIds.length }));
+    }
     if (effectiveSegment.psychotypes.length) parts.push(effectiveSegment.psychotypes.join(", "));
     if (effectiveSegment.languages.length) parts.push(effectiveSegment.languages.map((l) => l.toUpperCase()).join("/"));
     if (effectiveSegment.countries.length) parts.push(effectiveSegment.countries.join(", "));
@@ -211,8 +269,116 @@ export function BroadcastWorkspace({
       parts.push(`L${effectiveSegment.minLevel ?? 0}–${effectiveSegment.maxLevel ?? "∞"}`);
     }
     if (effectiveSegment.activeWithinDays) parts.push(t("broadcast.campaign.activeShort", { days: effectiveSegment.activeWithinDays }));
-    return parts.length ? parts.join(" · ") : t("broadcast.audienceAll");
+    return parts.join(" · ");
   }, [effectiveSegment, t]);
+
+  // Specific IDs replace segment filters — psychotype/language/level only matter for broad sends.
+  const showUserFilters =
+    !targetSpecific &&
+    (segment.audience === "users" || segment.audience === "all");
+
+  useEffect(() => {
+    if (!targetSpecific) {
+      setLookupHits([]);
+      setLookupLoading(false);
+      return;
+    }
+    const q = emailQuery.trim();
+    if (q.length < 2) {
+      setLookupHits([]);
+      return;
+    }
+    let cancelled = false;
+    setLookupLoading(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const hits: LookupHit[] = [];
+        const looksLikeId = /^[a-f\d]{24}$/i.test(q);
+
+        if (segment.audience === "users" || segment.audience === "all") {
+          const res = await axiosAuth.get<{
+            data?: Array<{ _id: string; nickname?: string; email?: string }>;
+          }>("/api/v1/auth/users/get-all", {
+            params: { q, limit: 8 },
+            silent: true,
+          });
+          for (const u of res.data.data ?? []) {
+            hits.push({
+              id: u._id,
+              label: u.nickname || u.email || u._id,
+              email: u.email,
+              kind: "user",
+            });
+          }
+        }
+        if (segment.audience === "specialists" || segment.audience === "all") {
+          if (looksLikeId) {
+            try {
+              const byId = await axiosAuth.get<{
+                data?: { _id: string; name?: string; email?: string };
+              }>(`/api/v1/specialists/${q}`, { silent: true });
+              const s = byId.data.data;
+              if (s?._id) {
+                hits.push({
+                  id: s._id,
+                  label: s.name || s.email || s._id,
+                  email: s.email,
+                  kind: "specialist",
+                });
+              }
+            } catch {
+              /* not a specialist id */
+            }
+          }
+          const res = await axiosAuth.get<{
+            data?: Array<{ _id: string; name?: string; email?: string }>;
+          }>("/api/v1/specialists", {
+            params: { search: q, limit: 8 },
+            silent: true,
+          });
+          for (const s of res.data.data ?? []) {
+            if (hits.some((h) => h.id === s._id && h.kind === "specialist")) continue;
+            hits.push({
+              id: s._id,
+              label: s.name || s.email || s._id,
+              email: s.email,
+              kind: "specialist",
+            });
+          }
+        }
+        if (!cancelled) setLookupHits(hits.slice(0, 12));
+      } catch {
+        if (!cancelled) setLookupHits([]);
+      } finally {
+        if (!cancelled) setLookupLoading(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [emailQuery, segment.audience, targetSpecific]);
+
+  const addTargetId = (id: string) => {
+    const trimmed = id.trim();
+    if (!trimmed) return;
+    setTargetSpecific(true);
+    setSegment((s) =>
+      s.targetIds.includes(trimmed)
+        ? s
+        : { ...s, targetIds: [...s.targetIds, trimmed].slice(0, 200) },
+    );
+    setTargetIdDraft("");
+  };
+
+  const copyId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      toast.success(t("broadcast.campaign.idCopied"));
+    } catch {
+      toast.error(t("broadcast.failed"));
+    }
+  };
 
   const submit = async () => {
     setSending(true);
@@ -222,7 +388,7 @@ export function BroadcastWorkspace({
         content: content.trim(),
         type,
         priority,
-        actionUrl: actionUrl.trim() || "/notifications",
+        actionUrl: actionUrl.trim() || defaultActionFallback(effectiveSegment.audience),
         segment: effectiveSegment,
         scheduledFor: scheduledDate ? scheduledDate.toISOString() : undefined,
       });
@@ -261,14 +427,16 @@ export function BroadcastWorkspace({
     setActionUrl(c.action_url);
     setSegment({ ...EMPTY_SEGMENT, ...c.segment, countries: [] });
     setCountriesText((c.segment.countries ?? []).join(", "));
+    setTargetSpecific((c.segment.targetIds?.length ?? 0) > 0);
+    setTargetIdDraft("");
+    setEmailQuery("");
+    setLookupHits([]);
     setSchedule("now");
     window.scrollTo({ top: 0, behavior: "smooth" });
     toast.message(t("broadcast.campaign.toast.duplicated"));
     onOpenCompose?.();
   };
 
-  const inputCls =
-    "w-full rounded-lg border border-admin-border bg-admin-bg/80 px-3 py-2.5 text-sm text-admin-text outline-none focus:border-admin-primary";
   const labelCls = "text-[11px] font-semibold uppercase tracking-wide text-admin-text-dim";
 
   const body = (
@@ -276,87 +444,251 @@ export function BroadcastWorkspace({
       {showCompose ? (
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
         <AdminCard className="space-y-5 xl:col-span-7">
-          <section className="space-y-3">
+          <section className="space-y-4">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-admin-text">
               <Users className="h-4 w-4 text-admin-primary" />
               {t("broadcast.campaign.audience")}
             </h3>
 
             <div className="space-y-1.5">
-              <span className={labelCls}>{t("broadcast.psychotype")}</span>
+              <span className={labelCls}>{t("broadcast.campaign.audienceKindLabel")}</span>
               <div className="flex flex-wrap gap-1.5">
-                {PSYCHOTYPES.map((p) => (
-                  <Chip key={p} active={segment.psychotypes.includes(p)} onClick={() => setSegment((s) => ({ ...s, psychotypes: toggle(s.psychotypes, p) }))}>
-                    {p}
+                {(["users", "specialists", "all"] as AudienceKind[]).map((a) => (
+                  <Chip
+                    key={a}
+                    active={segment.audience === a}
+                    onClick={() => {
+                      setSegment((s) => ({ ...s, audience: a }));
+                      setActionUrl((prev) => {
+                        const wasDefault =
+                          !prev.trim() ||
+                          prev === "/notifications" ||
+                          prev === SPECIALIST_INBOX_URL ||
+                          Object.values(SUGGESTED_ACTION_URL).includes(prev);
+                        return wasDefault ? suggestedActionUrl(type, a) : prev;
+                      });
+                    }}
+                  >
+                    {t(tk(`broadcast.campaign.audienceKind.${a}`))}
                   </Chip>
                 ))}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <span className={labelCls}>{t("broadcast.campaign.language")}</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {LANGUAGES.map((l) => (
-                    <Chip key={l} active={segment.languages.includes(l)} onClick={() => setSegment((s) => ({ ...s, languages: toggle(s.languages, l) }))}>
-                      {l.toUpperCase()}
-                    </Chip>
-                  ))}
+            <div className="space-y-3 rounded-xl border border-admin-border/60 bg-admin-bg/25 p-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-admin-text">
+                    {t("broadcast.campaign.sendById")}{" "}
+                    <span className="font-medium text-admin-text-muted">({t("common.optional")})</span>
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-admin-text-dim">{t("broadcast.campaign.sendByIdHint")}</p>
                 </div>
+                <Chip
+                  active={targetSpecific}
+                  onClick={() => {
+                    setTargetSpecific((on) => {
+                      if (on) {
+                        setEmailQuery("");
+                        setLookupHits([]);
+                        setTargetIdDraft("");
+                      }
+                      return !on;
+                    });
+                  }}
+                >
+                  {targetSpecific ? t("broadcast.campaign.targetSpecificOn") : t("broadcast.campaign.targetSpecificOff")}
+                </Chip>
               </div>
-              <div className="space-y-1.5">
-                <span className={labelCls}>{t("broadcast.campaign.subscription")}</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {(["any", "subscribed", "free"] as Subscription[]).map((s) => (
-                    <Chip key={s} active={segment.subscription === s} onClick={() => setSegment((prev) => ({ ...prev, subscription: s }))}>
-                      {t(tk(`broadcast.campaign.sub.${s}`))}
-                    </Chip>
-                  ))}
-                </div>
-              </div>
+
+              {targetSpecific ? (
+                <>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <AdminInput
+                      label={t("broadcast.campaign.targetId")}
+                      value={targetIdDraft}
+                      onChange={(e) => setTargetIdDraft(e.target.value)}
+                      placeholder="64f…"
+                      autoComplete="off"
+                      wrapClassName="flex-1"
+                    />
+                    <AdminButton
+                      type="button"
+                      variant="secondary"
+                      onClick={() => addTargetId(targetIdDraft)}
+                      disabled={!targetIdDraft.trim()}
+                    >
+                      {t("broadcast.campaign.addId")}
+                    </AdminButton>
+                  </div>
+                  <AdminInput
+                    label={t("broadcast.campaign.searchEmail")}
+                    value={emailQuery}
+                    onChange={(e) => setEmailQuery(e.target.value)}
+                    placeholder="name@example.com"
+                    autoComplete="off"
+                    hint={t("broadcast.campaign.searchEmailHint")}
+                  />
+                  {lookupLoading ? (
+                    <p className="text-xs text-admin-text-dim">{t("broadcast.campaign.lookingUp")}</p>
+                  ) : lookupHits.length > 0 ? (
+                    <ul className="max-h-40 space-y-1.5 overflow-y-auto">
+                      {lookupHits.map((hit) => (
+                        <li
+                          key={`${hit.kind}-${hit.id}`}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-admin-border/50 bg-admin-panel/50 px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-admin-text">{hit.label}</p>
+                            <p className="truncate text-admin-text-dim">
+                              {hit.email ?? "—"} · {hit.kind} ·{" "}
+                              <span className="font-mono">{hit.id.slice(-8)}</span>
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 gap-1.5">
+                            <button
+                              type="button"
+                              className="rounded-md border border-admin-border px-2 py-1 font-semibold text-admin-text-dim hover:text-admin-text"
+                              onClick={() => void copyId(hit.id)}
+                            >
+                              <Copy className="inline h-3 w-3" /> {t("broadcast.campaign.copyId")}
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md border border-admin-primary/40 bg-admin-primary/10 px-2 py-1 font-semibold text-admin-primary"
+                              onClick={() => addTargetId(hit.id)}
+                            >
+                              {t("broadcast.campaign.useId")}
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {segment.targetIds.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {segment.targetIds.map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          title={id}
+                          onClick={() =>
+                            setSegment((s) => ({
+                              ...s,
+                              targetIds: s.targetIds.filter((x) => x !== id),
+                            }))
+                          }
+                          className="inline-flex items-center gap-1 rounded-full border border-admin-border/70 bg-admin-panel px-2.5 py-1 font-mono text-[10px] text-admin-text"
+                        >
+                          {id.slice(-10)}
+                          <XCircle className="h-3 w-3 text-admin-text-dim" />
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-admin-text-muted">{t("broadcast.campaign.targetSpecificEmpty")}</p>
+                  )}
+                </>
+              ) : null}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <label className="space-y-1">
-                <span className={labelCls}>{t("broadcast.campaign.minLevel")}</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={segment.minLevel ?? ""}
-                  onChange={(e) => setSegment((s) => ({ ...s, minLevel: numOrUndef(e.target.value) }))}
-                  className={inputCls}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className={labelCls}>{t("broadcast.campaign.maxLevel")}</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={segment.maxLevel ?? ""}
-                  onChange={(e) => setSegment((s) => ({ ...s, maxLevel: numOrUndef(e.target.value) }))}
-                  className={inputCls}
-                />
-              </label>
-              <label className="space-y-1">
-                <span className={labelCls}>{t("broadcast.campaign.activeWithin")}</span>
-                <select
-                  value={segment.activeWithinDays ?? ""}
-                  onChange={(e) => setSegment((s) => ({ ...s, activeWithinDays: e.target.value ? Number(e.target.value) : undefined }))}
-                  className={inputCls}
-                >
-                  <option value="">{t("broadcast.campaign.anyTime")}</option>
-                  {[3, 7, 14, 30, 90].map((d) => (
-                    <option key={d} value={d}>
-                      {t("broadcast.campaign.lastDays", { days: d })}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className={labelCls}>{t("broadcast.campaign.countries")}</span>
-                <input value={countriesText} onChange={(e) => setCountriesText(e.target.value)} placeholder="GE, US" className={inputCls} />
-              </label>
-            </div>
+            {showUserFilters ? (
+              <>
+                <div className="space-y-1.5">
+                  <span className={labelCls}>{t("broadcast.psychotype")}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PSYCHOTYPES.map((p) => (
+                      <Chip
+                        key={p}
+                        active={segment.psychotypes.includes(p)}
+                        onClick={() =>
+                          setSegment((s) => ({ ...s, psychotypes: toggle(s.psychotypes, p) }))
+                        }
+                      >
+                        {p}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <span className={labelCls}>{t("broadcast.campaign.language")}</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {LANGUAGES.map((l) => (
+                        <Chip
+                          key={l}
+                          active={segment.languages.includes(l)}
+                          onClick={() =>
+                            setSegment((s) => ({ ...s, languages: toggle(s.languages, l) }))
+                          }
+                        >
+                          {l.toUpperCase()}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className={labelCls}>{t("broadcast.campaign.subscription")}</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(["any", "subscribed", "free"] as Subscription[]).map((s) => (
+                        <Chip
+                          key={s}
+                          active={segment.subscription === s}
+                          onClick={() => setSegment((prev) => ({ ...prev, subscription: s }))}
+                        >
+                          {t(tk(`broadcast.campaign.sub.${s}`))}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
+                  <AdminInput
+                    type="number"
+                    min={0}
+                    label={t("broadcast.campaign.minLevel")}
+                    value={segment.minLevel ?? ""}
+                    onChange={(e) =>
+                      setSegment((s) => ({ ...s, minLevel: numOrUndef(e.target.value) }))
+                    }
+                  />
+                  <AdminInput
+                    type="number"
+                    min={0}
+                    label={t("broadcast.campaign.maxLevel")}
+                    value={segment.maxLevel ?? ""}
+                    onChange={(e) =>
+                      setSegment((s) => ({ ...s, maxLevel: numOrUndef(e.target.value) }))
+                    }
+                  />
+                  <AdminSelect
+                    label={t("broadcast.campaign.activeWithin")}
+                    value={segment.activeWithinDays ?? ""}
+                    onChange={(e) =>
+                      setSegment((s) => ({
+                        ...s,
+                        activeWithinDays: e.target.value ? Number(e.target.value) : undefined,
+                      }))
+                    }
+                  >
+                    <option value="">{t("broadcast.campaign.anyTime")}</option>
+                    {[3, 7, 14, 30, 90].map((d) => (
+                      <option key={d} value={d}>
+                        {t("broadcast.campaign.lastDays", { days: d })}
+                      </option>
+                    ))}
+                  </AdminSelect>
+                  <AdminInput
+                    label={t("broadcast.campaign.countries")}
+                    value={countriesText}
+                    onChange={(e) => setCountriesText(e.target.value)}
+                    placeholder="GE, US"
+                  />
+                </div>
+              </>
+            ) : null}
           </section>
 
           <section className="space-y-3 border-t border-admin-border/60 pt-5">
@@ -365,57 +697,54 @@ export function BroadcastWorkspace({
               {t("broadcast.campaign.message")}
             </h3>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              <label className="space-y-1">
-                <span className={labelCls}>{t("broadcast.type")}</span>
-                <select
-                  value={type}
-                  onChange={(e) => {
-                    const next = e.target.value as NotificationType;
-                    setType(next);
-                    setActionUrl(SUGGESTED_ACTION_URL[next]);
-                  }}
-                  className={inputCls}
-                >
-                  {TYPES.map((ty) => (
-                    <option key={ty} value={ty}>
-                      {ty}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className={labelCls}>{t("broadcast.priority")}</span>
-                <select value={priority} onChange={(e) => setPriority(e.target.value as Priority)} className={inputCls}>
-                  {(["LOW", "MEDIUM", "HIGH", "CRITICAL"] as Priority[]).map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className={labelCls}>{t("broadcast.actionUrl")}</span>
-                <input value={actionUrl} onChange={(e) => setActionUrl(e.target.value)} placeholder={SUGGESTED_ACTION_URL[type]} className={inputCls} />
-              </label>
-            </div>
-            <label className="block space-y-1">
-              <span className={labelCls}>{t("broadcast.titleLabel")}</span>
-              <input value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} className={inputCls} />
-            </label>
-            <label className="block space-y-1">
-              <span className="flex items-center justify-between">
-                <span className={labelCls}>{t("broadcast.messageContent")}</span>
-                <span className="font-mono text-[10px] text-admin-text-muted">{content.length}/1000</span>
-              </span>
-              <textarea
-                rows={4}
-                maxLength={1000}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder={t("broadcast.messagePlaceholder")}
-                className={`${inputCls} resize-none`}
+              <AdminSelect
+                label={t("broadcast.type")}
+                value={type}
+                onChange={(e) => {
+                  const next = e.target.value as NotificationType;
+                  setType(next);
+                  setActionUrl(suggestedActionUrl(next, segment.audience));
+                }}
+              >
+                {TYPES.map((ty) => (
+                  <option key={ty} value={ty}>
+                    {ty}
+                  </option>
+                ))}
+              </AdminSelect>
+              <AdminSelect
+                label={t("broadcast.priority")}
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as Priority)}
+              >
+                {(["LOW", "MEDIUM", "HIGH", "CRITICAL"] as Priority[]).map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </AdminSelect>
+              <AdminInput
+                label={t("broadcast.actionUrl")}
+                value={actionUrl}
+                onChange={(e) => setActionUrl(e.target.value)}
+                placeholder={suggestedActionUrl(type, segment.audience)}
               />
-            </label>
+            </div>
+            <AdminInput
+              label={t("broadcast.titleLabel")}
+              value={title}
+              maxLength={120}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+            <AdminTextarea
+              label={`${t("broadcast.messageContent")} (${content.length}/1000)`}
+              rows={4}
+              maxLength={1000}
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder={t("broadcast.messagePlaceholder")}
+              className="min-h-[110px] resize-none"
+            />
           </section>
 
           <section className="space-y-3 border-t border-admin-border/60 pt-5">
@@ -431,12 +760,13 @@ export function BroadcastWorkspace({
                 {t("broadcast.campaign.scheduleLater")}
               </Chip>
               {schedule === "later" ? (
-                <input
+                <AdminInput
                   type="datetime-local"
                   value={scheduledFor}
                   min={localInputValue(new Date())}
                   onChange={(e) => setScheduledFor(e.target.value)}
-                  className={`${inputCls} w-auto`}
+                  wrapClassName="w-auto min-w-[220px]"
+                  className="w-auto"
                 />
               ) : null}
             </div>
@@ -444,11 +774,21 @@ export function BroadcastWorkspace({
           </section>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-admin-border/60 pt-5">
-            <p className="text-[11px] text-admin-text-dim">
-              {preview && !previewLoading
-                ? t("broadcast.campaign.willReach", { total: preview.total, push: preview.pushReachable })
-                : t("broadcast.campaign.counting")}
-            </p>
+            <div className="min-w-0 space-y-1">
+              <p className="text-[11px] text-admin-text-dim">
+                {preview && !previewLoading
+                  ? t("broadcast.campaign.willReach", { total: preview.total, push: preview.pushReachable })
+                  : t("broadcast.campaign.counting")}
+              </p>
+              {preview &&
+              !previewLoading &&
+              preview.total > 0 &&
+              preview.pushReachable === 0 ? (
+                <p className="text-[11px] text-admin-warning">
+                  {t("broadcast.campaign.noPushHint")}
+                </p>
+              ) : null}
+            </div>
             <AdminButton variant="oracle" disabled={!canSend || sending} onClick={() => setConfirmOpen(true)}>
               {schedule === "later" ? <CalendarClock className="h-4 w-4" /> : <Send className="h-4 w-4" />}
               {schedule === "later" ? t("broadcast.campaign.schedule") : t("broadcast.send")}
@@ -477,8 +817,13 @@ export function BroadcastWorkspace({
             {preview?.sample.length ? (
               <div className="flex flex-wrap gap-1.5">
                 {preview.sample.map((u) => (
-                  <span key={u._id} className="rounded-full border border-admin-border/60 bg-admin-bg/40 px-2 py-0.5 text-[10px] text-admin-text-dim">
-                    {u.nickname ?? "—"} · L{u.currentLevel ?? 0} · {u.psychotype ?? "—"}
+                  <span
+                    key={`${u.kind ?? "user"}-${u._id}`}
+                    className="rounded-full border border-admin-border/60 bg-admin-bg/40 px-2 py-0.5 text-[10px] text-admin-text-dim"
+                  >
+                    {u.kind === "specialist"
+                      ? `${u.nickname ?? "—"} · specialist`
+                      : `${u.nickname ?? "—"} · L${u.currentLevel ?? 0} · ${u.psychotype ?? "—"}`}
                   </span>
                 ))}
               </div>

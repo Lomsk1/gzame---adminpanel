@@ -1,8 +1,21 @@
 import axiosAuth from "../../helper/axios";
 
 export type AiOverviewData = {
+  costTeaser?: {
+    days7CostUsd: number;
+    projectedMonthly: number;
+    calls7d: number;
+    failures7d: number;
+  };
+  opsSignals?: {
+    id: string;
+    status: "pass" | "warn" | "fail";
+    label: string;
+    detail: string;
+  }[];
   config: {
     geminiModelChain: string[];
+    geminiSideModelChain?: string[];
     embeddingModel: string;
     vectorDim: number;
     memoryVectorIndex: string;
@@ -14,6 +27,12 @@ export type AiOverviewData = {
     embeddingQueueEnabled: boolean;
     memoryCompactionAgeDays: number;
     memoryCompactionThreshold: number;
+    /** Active Devi chat provider (env DEVI_LLM_PROVIDER). */
+    deviLlmProvider?: "claude" | "gemini";
+    anthropicKeyConfigured?: boolean;
+    claudeMainModel?: string;
+    claudeHardModel?: string;
+    claudeSideModel?: string;
   };
   counts: {
     wikiTotal: number;

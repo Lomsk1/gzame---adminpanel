@@ -43,6 +43,8 @@ export type AdminBooking = {
   user_id?: { nickname?: string; email?: string };
   dispute_reason?: string;
   dispute_evidence_urls?: string[];
+  dispute_specialist_evidence_urls?: string[];
+  dispute_specialist_note?: string;
   dispute_resolved_at?: string;
   dispute_resolution?: string;
   dispute_frozen?: boolean;

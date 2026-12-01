@@ -1,5 +1,4 @@
 import type { Specialist, SpecialistCategory } from "../../types/specialist/specialist";
-import { AdminConfirmWrapper } from "../wrapper/wrapper";
 import {
   countryToFlag,
   DEFAULT_AVATAR,
@@ -16,18 +15,25 @@ function categoryTitle(c: SpecialistCategory | string): string {
 
 interface Props {
   specialist: Specialist;
+  readinessIssues?: string[];
+  onInspect: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }
 
-export function SpecialistCard({ specialist, onEdit, onDelete }: Props) {
+export function SpecialistCard({
+  specialist,
+  readinessIssues = [],
+  onInspect,
+  onEdit,
+  onDelete,
+}: Props) {
   const inactive = specialist.isActive === false;
   const tags = Array.isArray(specialist.tags) ? specialist.tags : [];
   const categories = Array.isArray(specialist.categories) ? specialist.categories : [];
   const countries = specialist.countries ?? [];
   const languages = specialist.languages ?? [];
   const service = specialist.services?.[0];
-  const kyc = specialist.kyc_status ?? "none";
   const servicePriceLabel = service ? formatServicePrice(service) : "";
 
   return (
@@ -38,7 +44,7 @@ export function SpecialistCard({ specialist, onEdit, onDelete }: Props) {
     >
       <button
         type="button"
-        onClick={onEdit}
+        onClick={onInspect}
         className="block w-full p-4 text-left sm:p-5"
       >
         <div className="flex gap-3 sm:gap-4">
@@ -69,10 +75,8 @@ export function SpecialistCard({ specialist, onEdit, onDelete }: Props) {
               {specialist.portal_enabled ? (
                 <SpecialistStatusBadge variant="portal">Portal</SpecialistStatusBadge>
               ) : null}
-              {kyc !== "none" ? (
-                <SpecialistStatusBadge variant={`kyc-${kyc}` as "kyc-pending"}>
-                  KYC {kyc}
-                </SpecialistStatusBadge>
+              {readinessIssues.some((i) => i !== "portal_off" && i !== "inactive") ? (
+                <SpecialistStatusBadge variant="inactive">Issues</SpecialistStatusBadge>
               ) : null}
             </div>
 
@@ -135,6 +139,9 @@ export function SpecialistCard({ specialist, onEdit, onDelete }: Props) {
               <span>
                 {service.title} · {service.duration_minutes}m
                 {servicePriceLabel ? ` · ${servicePriceLabel}` : ""}
+                {(specialist.services?.length ?? 0) > 1
+                  ? ` · +${(specialist.services?.length ?? 1) - 1} more`
+                  : ""}
               </span>
             ) : null}
             {specialist.invite_code ? (
@@ -178,19 +185,16 @@ export function SpecialistCard({ specialist, onEdit, onDelete }: Props) {
           >
             Edit
           </button>
-          <AdminConfirmWrapper
-            title="Delete specialist?"
-            description="This will permanently remove this specialist from the directory."
-            onConfirm={onDelete}
-            variant="danger"
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete();
+            }}
+            className="rounded-lg border border-admin-error/30 bg-admin-error/10 px-3 py-1.5 text-xs font-semibold text-admin-error transition-colors hover:bg-admin-error/20"
           >
-            <button
-              type="button"
-              className="rounded-lg border border-admin-error/30 bg-admin-error/10 px-3 py-1.5 text-xs font-semibold text-admin-error transition-colors hover:bg-admin-error/20"
-            >
-              Delete
-            </button>
-          </AdminConfirmWrapper>
+            Delete
+          </button>
         </div>
       </div>
     </article>

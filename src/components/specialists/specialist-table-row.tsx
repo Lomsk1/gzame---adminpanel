@@ -1,7 +1,5 @@
 import type { Specialist, SpecialistCategory } from "../../types/specialist/specialist";
-import { AdminConfirmWrapper } from "../wrapper/wrapper";
 import { countryToFlag, DEFAULT_AVATAR, getCountryName } from "./constants";
-import { resolvePayoutRail } from "./payout-rail";
 import { SpecialistStatusBadge } from "./specialist-status-badge";
 
 function categoryTitle(c: SpecialistCategory | string): string {
@@ -11,21 +9,21 @@ function categoryTitle(c: SpecialistCategory | string): string {
 
 interface Props {
   specialist: Specialist;
+  readinessIssues?: string[];
   onInspect: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }
 
-export function SpecialistTableRow({ specialist, onInspect, onEdit, onDelete }: Props) {
+export function SpecialistTableRow({
+  specialist,
+  readinessIssues = [],
+  onInspect,
+  onEdit,
+  onDelete,
+}: Props) {
   const countries = (specialist.countries ?? []).slice(0, 3);
   const categories = Array.isArray(specialist.categories) ? specialist.categories : [];
-  const rail = resolvePayoutRail(specialist);
-  const d = specialist.payout_details;
-  const hasDest =
-    Boolean(d?.iban?.trim()) ||
-    Boolean(d?.routing_number?.trim() && d?.account_number?.trim()) ||
-    Boolean(d?.wise_email?.trim());
-  const missingPlatformDetails = rail === "platform" && !hasDest;
 
   return (
     <tr
@@ -77,16 +75,11 @@ export function SpecialistTableRow({ specialist, onInspect, onEdit, onDelete }: 
           ) : (
             <SpecialistStatusBadge variant="active">On</SpecialistStatusBadge>
           )}
+          {readinessIssues.some((i) => i !== "portal_off" && i !== "inactive") ? (
+            <SpecialistStatusBadge variant="inactive">Issues</SpecialistStatusBadge>
+          ) : null}
           {specialist.portal_enabled ? (
             <SpecialistStatusBadge variant="portal">Portal</SpecialistStatusBadge>
-          ) : null}
-          {specialist.portal_enabled ? (
-            <SpecialistStatusBadge variant={rail === "connect" ? "rail-connect" : "rail-platform"}>
-              {rail === "connect" ? "Connect" : "Platform"}
-            </SpecialistStatusBadge>
-          ) : null}
-          {missingPlatformDetails ? (
-            <SpecialistStatusBadge variant="kyc-pending">Payout?</SpecialistStatusBadge>
           ) : null}
         </div>
       </td>
@@ -102,21 +95,16 @@ export function SpecialistTableRow({ specialist, onInspect, onEdit, onDelete }: 
           >
             Edit
           </button>
-          <AdminConfirmWrapper
-            title="Delete specialist?"
-            description="This will permanently remove this specialist from the directory."
-            onConfirm={onDelete}
-            variant="danger"
-            className="inline-block w-auto h-auto"
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete();
+            }}
+            className="text-[11px] font-semibold text-admin-error hover:underline"
           >
-            <button
-              type="button"
-              onClick={(e) => e.stopPropagation()}
-              className="text-[11px] font-semibold text-admin-error hover:underline"
-            >
-              Delete
-            </button>
-          </AdminConfirmWrapper>
+            Delete
+          </button>
         </div>
       </td>
     </tr>

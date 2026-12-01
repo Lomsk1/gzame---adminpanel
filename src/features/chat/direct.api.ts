@@ -12,15 +12,29 @@ export interface DirectConversationPayload {
   participants: Array<{ _id: string; nickname?: string; avatar_url?: string }>;
 }
 
+export type DirectConversationKind = "peer" | "official";
+
 export interface DirectConversationListItem {
   _id: string;
-  participants: Array<{ _id: string; nickname?: string; avatar_url?: string }>;
-  other_user?: { _id: string; nickname?: string; avatar_url?: string };
+  kind?: DirectConversationKind;
+  participants: Array<{
+    _id: string;
+    nickname?: string;
+    avatar_url?: string;
+    role?: string;
+  }>;
+  other_user?: {
+    _id: string;
+    nickname?: string;
+    avatar_url?: string;
+    role?: string;
+  };
   unread_count: number;
   last_message?: { content?: string; created_at?: string };
   last_message_preview?: string;
   last_message_at?: string;
   message_count?: number;
+  official_user_id?: string;
 }
 
 /** Get all direct conversations for the current user. */
@@ -38,11 +52,26 @@ export async function getAdminDirectConversations(): Promise<{
   return res.data;
 }
 
+export async function getAdminOfficialConversations(): Promise<{
+  data: DirectConversationListItem[];
+}> {
+  const res = await axiosAuth.get("/api/v1/direct/admin/official");
+  return res.data;
+}
+
 /** Get or create a direct conversation with another user. */
 export async function getOrCreateDirectConversation(
   userId: string
 ): Promise<{ data: DirectConversationPayload }> {
   const res = await axiosAuth.get(`/api/v1/direct/conversations/with/${userId}`);
+  return res.data;
+}
+
+/** Staff: get or create the shared GzaMe Team support thread for an end-user. */
+export async function getOrCreateOfficialConversation(
+  userId: string
+): Promise<{ data: DirectConversationListItem }> {
+  const res = await axiosAuth.get(`/api/v1/direct/admin/official/with/${userId}`);
   return res.data;
 }
 

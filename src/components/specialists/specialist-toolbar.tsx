@@ -16,6 +16,8 @@ interface Props {
   resultCount: number;
   totalCount: number;
   onClearFilters?: () => void;
+  reachFilter?: boolean;
+  onReachFilterChange?: (value: boolean) => void;
 }
 
 const statusOptions: { value: SpecialistStatusFilter; label: string; short: string }[] = [
@@ -78,8 +80,11 @@ export function SpecialistToolbar({
   resultCount,
   totalCount,
   onClearFilters,
+  reachFilter = false,
+  onReachFilterChange,
 }: Props) {
-  const hasActiveFilters = search.trim() !== "" || statusFilter !== "all" || !!categoryFilter;
+  const hasActiveFilters =
+    search.trim() !== "" || statusFilter !== "all" || !!categoryFilter || reachFilter;
 
   return (
     <div className="space-y-4">
@@ -184,10 +189,25 @@ export function SpecialistToolbar({
 
         {/* Footer row */}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-admin-border/40 pt-3">
-          <p className="hidden text-xs text-admin-text-muted lg:block">
-            Showing <strong className="font-semibold text-admin-text">{resultCount}</strong>
-            {resultCount !== totalCount ? ` of ${totalCount}` : ""} specialists
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="hidden text-xs text-admin-text-muted lg:block">
+              Showing <strong className="font-semibold text-admin-text">{resultCount}</strong>
+              {resultCount !== totalCount ? ` of ${totalCount}` : ""} specialists
+            </p>
+            {onReachFilterChange ? (
+              <button
+                type="button"
+                onClick={() => onReachFilterChange(!reachFilter)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  reachFilter
+                    ? "border-admin-warning/40 bg-admin-warning/15 text-admin-warning"
+                    : "border-admin-border text-admin-text-dim hover:border-admin-primary/40 hover:text-admin-text"
+                }`}
+              >
+                With countries
+              </button>
+            ) : null}
+          </div>
           {hasActiveFilters && onClearFilters ? (
             <button
               type="button"

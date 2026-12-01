@@ -7,19 +7,28 @@ interface DirectListProps {
   conversations: DirectConversationListItem[];
   activeConversationId: string | null;
   currentUserId?: string;
-  onSelect: (conversationId: string, nickname: string) => void;
+  onSelect: (
+    conversationId: string,
+    nickname: string,
+    kind?: "peer" | "official",
+  ) => void;
   loading?: boolean;
+  emptyHint?: React.ReactNode;
 }
 
 function conversationLabel(
   conv: DirectConversationListItem,
   currentUserId?: string,
-): { title: string; avatarUrl: string } {
+): { title: string; avatarUrl: string; isOfficial: boolean } {
+  const isOfficial = conv.kind === "official";
   const participants = conv.participants ?? [];
   if (conv.other_user) {
     return {
-      title: conv.other_user.nickname || "User",
+      title: isOfficial
+        ? `Team · ${conv.other_user.nickname || "User"}`
+        : conv.other_user.nickname || "User",
       avatarUrl: conv.other_user.avatar_url || DEFAULT_AVATAR,
+      isOfficial,
     };
   }
   if (participants.length >= 2) {
@@ -29,12 +38,14 @@ function conversationLabel(
     return {
       title: names,
       avatarUrl: participants[0]?.avatar_url || DEFAULT_AVATAR,
+      isOfficial,
     };
   }
   const one = participants[0];
   return {
     title: one?.nickname || "Conversation",
     avatarUrl: one?.avatar_url || DEFAULT_AVATAR,
+    isOfficial,
   };
 }
 
@@ -44,6 +55,7 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
   currentUserId,
   onSelect,
   loading = false,
+  emptyHint,
 }) => {
   if (loading) {
     return (
@@ -59,11 +71,15 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
     return (
       <div className="flex-1 flex items-center justify-center p-4 text-center">
         <p className="text-sm text-admin-text-dim">
-          No direct chats yet.
-          <br />
-          <span className="text-xs">
-            Click an avatar in a room and choose &quot;Open chat with them&quot;
-          </span>
+          {emptyHint ?? (
+            <>
+              No direct chats yet.
+              <br />
+              <span className="text-xs">
+                Click an avatar in a room and choose &quot;Open chat with them&quot;
+              </span>
+            </>
+          )}
         </p>
       </div>
     );
@@ -72,7 +88,7 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
   return (
     <div className="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-2">
       {conversations.map((conv) => {
-        const { title, avatarUrl } = conversationLabel(conv, currentUserId);
+        const { title, avatarUrl, isOfficial } = conversationLabel(conv, currentUserId);
         const isActive = activeConversationId === conv._id;
         const hasUnread = (conv.unread_count ?? 0) > 0 && !isActive;
         const preview =
@@ -84,11 +100,15 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
           <button
             key={conv._id}
             type="button"
-            onClick={() => onSelect(conv._id, title)}
+            onClick={() => onSelect(conv._id, title, conv.kind)}
             className={`w-full text-left transition-all duration-150 rounded-lg border overflow-hidden ${
               isActive
-                ? "bg-admin-primary/10 border-admin-primary/50 border-l-2 border-l-admin-primary"
-                : "border-admin-border/10 hover:bg-white/5 hover:border-admin-border/30"
+                ? isOfficial
+                  ? "bg-admin-accent/10 border-admin-accent/50 border-l-2 border-l-admin-accent"
+                  : "bg-admin-primary/10 border-admin-primary/50 border-l-2 border-l-admin-primary"
+                : isOfficial
+                  ? "border-admin-accent/20 hover:bg-admin-accent/5 hover:border-admin-accent/40"
+                  : "border-admin-border/10 hover:bg-white/5 hover:border-admin-border/30"
             }`}
           >
             <div className="p-3 flex items-center gap-3">
@@ -96,7 +116,9 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
                 <img
                   src={avatarUrl}
                   alt=""
-                  className="w-10 h-10 rounded-lg border border-admin-primary/20 object-cover"
+                  className={`w-10 h-10 rounded-lg border object-cover ${
+                    isOfficial ? "border-admin-accent/40" : "border-admin-primary/20"
+                  }`}
                   onError={(e) => {
                     e.currentTarget.src = DEFAULT_AVATAR;
                   }}
@@ -109,9 +131,18 @@ export const DirectConversationList: React.FC<DirectListProps> = ({
                 <div className="flex items-center justify-between gap-1">
                   <span
                     className={`text-sm font-bold truncate ${
-                      isActive ? "text-admin-primary" : "text-admin-text"
+                      isActive
+                        ? isOfficial
+                          ? "text-admin-accent"
+                          : "text-admin-primary"
+                        : "text-admin-text"
                     }`}
                   >
+                    {isOfficial ? (
+                      <span className="mr-1.5 inline-block rounded bg-admin-accent/20 px-1 py-0.5 text-[9px] font-black uppercase tracking-wider text-admin-accent">
+                        Team
+                      </span>
+                    ) : null}
                     {title}
                   </span>
                   {hasUnread && (

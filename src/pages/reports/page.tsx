@@ -643,17 +643,24 @@ function PartyCard({ label, name, sub }: { label: string; name: string; sub?: st
   );
 }
 
-function EvidenceSection({ booking }: { booking: ReportListItem }) {
-  const { t } = useAdminT();
-  const count = booking.dispute_evidence_urls?.length ?? 0;
+function EvidenceGallery({
+  title,
+  urls,
+  empty,
+}: {
+  title: string;
+  urls?: string[];
+  empty: string;
+}) {
+  const count = urls?.length ?? 0;
   return (
-    <section>
-      <h3 className="text-xs font-bold uppercase tracking-wider text-admin-text-dim mb-2">
-        {t("reports.photoEvidence", { count })}
-      </h3>
+    <div>
+      <h4 className="text-[10px] font-bold uppercase tracking-wider text-admin-text-dim mb-2">
+        {title} ({count})
+      </h4>
       {count > 0 ? (
         <div className="flex flex-wrap gap-2">
-          {booking.dispute_evidence_urls!.map((url, i) => (
+          {urls!.map((url, i) => (
             <a
               key={url}
               href={url}
@@ -666,8 +673,43 @@ function EvidenceSection({ booking }: { booking: ReportListItem }) {
           ))}
         </div>
       ) : (
-        <p className="text-sm text-admin-text-dim italic">{t("reports.noPhotos")}</p>
+        <p className="text-sm text-admin-text-dim italic">{empty}</p>
       )}
+    </div>
+  );
+}
+
+function EvidenceSection({ booking }: { booking: ReportListItem }) {
+  const { t } = useAdminT();
+  return (
+    <section className="space-y-4">
+      <h3 className="text-xs font-bold uppercase tracking-wider text-admin-text-dim">
+        {t("reports.photoEvidence", {
+          count:
+            (booking.dispute_evidence_urls?.length ?? 0) +
+            (booking.dispute_specialist_evidence_urls?.length ?? 0),
+        })}
+      </h3>
+      <EvidenceGallery
+        title={t("reports.clientEvidence")}
+        urls={booking.dispute_evidence_urls}
+        empty={t("reports.noPhotos")}
+      />
+      <EvidenceGallery
+        title={t("reports.specialistEvidence")}
+        urls={booking.dispute_specialist_evidence_urls}
+        empty={t("reports.noSpecialistPhotos")}
+      />
+      {booking.dispute_specialist_note ? (
+        <div className="rounded-xl bg-admin-bg/40 border border-admin-border/40 p-3">
+          <p className="text-[10px] font-bold uppercase text-admin-text-dim mb-1">
+            {t("reports.specialistNote")}
+          </p>
+          <p className="text-sm text-admin-text whitespace-pre-wrap">
+            {booking.dispute_specialist_note}
+          </p>
+        </div>
+      ) : null}
     </section>
   );
 }

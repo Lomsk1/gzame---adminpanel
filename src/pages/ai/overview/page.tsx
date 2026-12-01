@@ -13,6 +13,8 @@ import {
   Clock,
   Wand2,
   Gauge,
+  Cpu,
+  Coins,
 } from "lucide-react";
 import { StatCard } from "../../../components/stats/stat-card";
 import { GlassCard } from "../../../components/cards/card-glass";
@@ -25,6 +27,7 @@ import { useAdminT } from "../../../store/locale/locale";
 
 /** Same flow as sidebar AI nav: Devi tools together, then knowledge, then oracle/ops. */
 const QUICK_LINK_KEYS = [
+  { to: "/ai/expenses", titleKey: "aiOverview.quickLinks.expenses", descKey: "aiOverview.quickLinks.expensesDesc", icon: Coins },
   { to: "/ai/devi-prompt", titleKey: "aiOverview.quickLinks.deviPrompt", descKey: "aiOverview.quickLinks.deviPromptDesc", icon: Wand2 },
   { to: "/ai/devi-performance", titleKey: "aiOverview.quickLinks.deviRuntime", descKey: "aiOverview.quickLinks.deviRuntimeDesc", icon: Gauge },
   { to: "/wiki", titleKey: "aiOverview.quickLinks.wiki", descKey: "aiOverview.quickLinks.wikiDesc", icon: BookOpen },
@@ -34,11 +37,20 @@ const QUICK_LINK_KEYS = [
   { to: "/system-checks", titleKey: "aiOverview.quickLinks.systemChecks", descKey: "aiOverview.quickLinks.systemChecksDesc", icon: Activity },
 ] as const;
 
+function usd(v: number): string {
+  if (v === 0) return "$0";
+  if (v < 0.01) return `$${v.toFixed(4)}`;
+  if (v < 100) return `$${v.toFixed(2)}`;
+  return `$${Math.round(v).toLocaleString()}`;
+}
+
 export default function AiOverviewPage() {
   const { t } = useAdminT();
   const { overview, error } = useLoaderData<typeof aiOverviewLoader>();
   const cfg = overview?.config;
   const counts = overview?.counts;
+  const costTeaser = overview?.costTeaser;
+  const opsWarn = (overview?.opsSignals ?? []).filter((s) => s.status !== "pass").length;
 
   return (
     <AdminPageShell maxWidthClass="max-w-7xl" className="space-y-6">
@@ -51,6 +63,25 @@ export default function AiOverviewPage() {
         <GlassCard className="border-admin-error/30 bg-admin-error/10 text-admin-error text-sm" contentClassName="py-3">
           {error}
         </GlassCard>
+      ) : null}
+
+      {costTeaser ? (
+        <Link
+          to="/ai/expenses"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-admin-warning/30 bg-admin-warning/5 px-4 py-3 transition-colors hover:border-admin-warning/50"
+        >
+          <div>
+            <p className="text-[10px] uppercase tracking-wide text-admin-text-muted">{t("aiOverview.costTeaser")}</p>
+            <p className="mt-0.5 text-xl font-mono font-bold text-admin-text">{usd(costTeaser.days7CostUsd)}</p>
+            <p className="text-xs text-admin-text-dim">
+              {t("aiOverview.costTeaserHint", { value: usd(costTeaser.projectedMonthly) })}
+            </p>
+          </div>
+          <div className="text-right text-xs text-admin-text-dim">
+            {opsWarn > 0 ? <p className="text-admin-warning">{t("aiOverview.opsWarn", { count: opsWarn })}</p> : null}
+            <ArrowRight className="ml-auto mt-1 h-4 w-4 text-admin-warning" />
+          </div>
+        </Link>
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -100,6 +131,133 @@ export default function AiOverviewPage() {
         })}
       </div>
 
+      {cfg ? (
+        <GlassCard
+          className={
+            cfg.deviLlmProvider === "claude" && cfg.anthropicKeyConfigured === false
+              ? "border-admin-warning/40"
+              : undefined
+          }
+          contentClassName="space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-admin-primary" />
+              <h2 className="text-sm font-semibold text-admin-text uppercase tracking-wide">
+                {t("aiOverview.deviLlm.title")}
+              </h2>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide ${
+                cfg.deviLlmProvider === "claude"
+                  ? "bg-admin-primary/15 text-admin-primary"
+                  : "bg-admin-bg text-admin-text-dim border border-admin-border"
+              }`}
+            >
+              {t("aiOverview.deviLlm.provider")}: {cfg.deviLlmProvider ?? "gemini"}
+            </span>
+          </div>
+          <p className="text-xs text-admin-text-dim">{t("aiOverview.deviLlm.hint")}</p>
+          {cfg.deviLlmProvider === "claude" && cfg.anthropicKeyConfigured === false ? (
+            <div className="p-3 rounded-lg bg-admin-warning/10 border border-admin-warning/30 text-sm text-admin-warning">
+              {t("aiOverview.deviLlm.anthropicMissing")}
+            </div>
+          ) : null}
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
+            {cfg.deviLlmProvider === "claude" ? (
+              <>
+                <dt className="text-admin-text-dim">{t("aiOverview.deviLlm.anthropicKey")}</dt>
+                <dd
+                  className={
+                    cfg.anthropicKeyConfigured ? "text-admin-success" : "text-admin-warning"
+                  }
+                >
+                  {cfg.anthropicKeyConfigured
+                    ? t("aiOverview.deviLlm.keyConfigured")
+                    : t("aiOverview.deviLlm.keyMissing")}
+                </dd>
+                <dt className="text-admin-text-dim space-y-0.5">
+                  <span className="block font-medium text-admin-text/90">
+                    {t("aiOverview.deviLlm.mainModel")}
+                  </span>
+                  <span className="block text-[11px] leading-snug text-admin-text-muted">
+                    {t("aiOverview.deviLlm.mainModelDesc")}
+                  </span>
+                </dt>
+                <dd className="text-admin-text font-mono text-xs self-center">
+                  {cfg.claudeMainModel ?? "—"}
+                </dd>
+                <dt className="text-admin-text-dim space-y-0.5">
+                  <span className="block font-medium text-admin-text/90">
+                    {t("aiOverview.deviLlm.hardModel")}
+                  </span>
+                  <span className="block text-[11px] leading-snug text-admin-text-muted">
+                    {t("aiOverview.deviLlm.hardModelDesc")}
+                  </span>
+                </dt>
+                <dd className="text-admin-text font-mono text-xs self-center">
+                  {cfg.claudeHardModel ?? "—"}
+                </dd>
+                <dt className="text-admin-text-dim space-y-0.5">
+                  <span className="block font-medium text-admin-text/90">
+                    {t("aiOverview.deviLlm.sideModel")}
+                  </span>
+                  <span className="block text-[11px] leading-snug text-admin-text-muted">
+                    {t("aiOverview.deviLlm.sideModelDesc")}
+                  </span>
+                </dt>
+                <dd className="text-admin-text font-mono text-xs self-center">
+                  {cfg.claudeSideModel ?? "—"}
+                </dd>
+                <dt className="text-admin-text-dim">{t("aiOverview.deviLlm.geminiFallback")}</dt>
+                <dd className="text-admin-text font-mono text-xs">
+                  {cfg.geminiModelChain.join(", ")}
+                  {(cfg.geminiSideModelChain?.length ?? 0) > 0
+                    ? ` · side: ${cfg.geminiSideModelChain!.join(", ")}`
+                    : ""}
+                </dd>
+              </>
+            ) : (
+              <>
+                <dt className="text-admin-text-dim space-y-0.5">
+                  <span className="block font-medium text-admin-text/90">
+                    {t("aiOverview.deviLlm.geminiMainChain")}
+                  </span>
+                  <span className="block text-[11px] leading-snug text-admin-text-muted">
+                    {t("aiOverview.deviLlm.geminiMainChainDesc")}
+                  </span>
+                </dt>
+                <dd className="text-admin-text font-mono text-xs self-center">
+                  {cfg.geminiModelChain.join(", ") || "—"}
+                </dd>
+                <dt className="text-admin-text-dim space-y-0.5">
+                  <span className="block font-medium text-admin-text/90">
+                    {t("aiOverview.deviLlm.geminiSideChain")}
+                  </span>
+                  <span className="block text-[11px] leading-snug text-admin-text-muted">
+                    {t("aiOverview.deviLlm.geminiSideChainDesc")}
+                  </span>
+                </dt>
+                <dd className="text-admin-text font-mono text-xs self-center">
+                  {(cfg.geminiSideModelChain ?? []).join(", ") || "—"}
+                </dd>
+              </>
+            )}
+            <dt className="text-admin-text-dim space-y-0.5">
+              <span className="block font-medium text-admin-text/90">
+                {t("aiOverview.deviLlm.embeddingRag")}
+              </span>
+              <span className="block text-[11px] leading-snug text-admin-text-muted">
+                {t("aiOverview.deviLlm.embeddingRagDesc")}
+              </span>
+            </dt>
+            <dd className="text-admin-text font-mono text-xs self-center">
+              {cfg.embeddingModel} · dim {cfg.vectorDim}
+            </dd>
+          </dl>
+        </GlassCard>
+      ) : null}
+
       <div className="grid gap-6 lg:grid-cols-2">
         <GlassCard contentClassName="space-y-4">
           <div className="flex items-center gap-2">
@@ -135,8 +293,6 @@ export default function AiOverviewPage() {
             </div>
             {cfg ? (
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                <dt className="text-admin-text-dim">{t("aiOverview.config.chatModels")}</dt>
-                <dd className="text-admin-text font-mono text-xs">{cfg.geminiModelChain.join(", ")}</dd>
                 <dt className="text-admin-text-dim">{t("aiOverview.config.embeddingModel")}</dt>
                 <dd className="text-admin-text font-mono text-xs">{cfg.embeddingModel}</dd>
                 <dt className="text-admin-text-dim">{t("aiOverview.config.vectorDim")}</dt>

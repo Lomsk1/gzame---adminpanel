@@ -13,6 +13,7 @@ import {
   CalendarCheck,
   Wand2,
   XCircle,
+  Coins,
 } from "lucide-react";
 import { GlassCard } from "../../components/cards/card-glass";
 import { ButtonComponent } from "../../components/form/button";
@@ -23,7 +24,7 @@ import { useAdminT } from "../../store/locale/locale";
 import type { AdminMessages } from "../../i18n/translations";
 
 type CheckStatus = "pass" | "warn" | "fail";
-type CheckGroup = "core" | "wiki" | "memory" | "planner" | "devi";
+type CheckGroup = "core" | "wiki" | "memory" | "planner" | "devi" | "ops";
 
 type SystemCheck = {
   id: string;
@@ -41,7 +42,7 @@ type SystemChecksPayload = {
   checks: SystemCheck[];
 };
 
-const GROUP_ORDER: CheckGroup[] = ["core", "wiki", "memory", "planner", "devi"];
+const GROUP_ORDER: CheckGroup[] = ["core", "wiki", "memory", "planner", "devi", "ops"];
 
 const GROUP_META: Record<
   CheckGroup,
@@ -71,6 +72,11 @@ const GROUP_META: Record<
     titleKey: "systemChecks.groups.devi",
     icon: Wand2,
     hintKey: "systemChecks.groups.deviHint",
+  },
+  ops: {
+    titleKey: "systemChecks.groups.ops",
+    icon: Coins,
+    hintKey: "systemChecks.groups.opsHint",
   },
 };
 

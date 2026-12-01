@@ -1,5 +1,12 @@
 import { useState, useCallback, Suspense, useEffect, useMemo } from "react";
-import { Await, useFetcher, useLoaderData, useNavigate, useRevalidator } from "react-router";
+import {
+  Await,
+  useFetcher,
+  useLoaderData,
+  useNavigate,
+  useRevalidator,
+  useSearchParams,
+} from "react-router";
 import { toast } from "sonner";
 import useUserStore from "../../store/user/user";
 import { useChatSocket } from "../../hooks/useChatSocket";
@@ -37,6 +44,7 @@ export default function AdminChatPage() {
   const { t } = useAdminT();
   const user = useUserStore((state) => state.user);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { roomsData } = useLoaderData() as { roomsData: Promise<RoomsTypes> };
   const fetcher = useFetcher();
   const revalidator = useRevalidator();
@@ -58,6 +66,36 @@ export default function AdminChatPage() {
 
   const socketData = useChatSocket(mode === "rooms" ? activeRoom : null);
   const direct = useAdminDirectChat();
+
+  // Deep-link from dossier: /rooms?tab=direct&team=1&userId=…
+  useEffect(() => {
+    const tab = searchParams.get("tab");
+    const team = searchParams.get("team");
+    const userId = searchParams.get("userId");
+    const nickname = searchParams.get("nickname") || undefined;
+    if (tab !== "direct") return;
+
+    setMode("direct");
+    if (team === "1" && userId) {
+      void direct.openOfficialChatWithUser(userId, nickname).finally(() => {
+        setSearchParams(
+          (prev) => {
+            const next = new URLSearchParams(prev);
+            next.delete("userId");
+            next.delete("nickname");
+            next.set("tab", "direct");
+            next.set("team", "1");
+            return next;
+          },
+          { replace: true },
+        );
+      });
+    } else if (team === "1") {
+      direct.setInboxMode("team");
+    }
+    // Intentionally once on mount / when query changes for deep-link open
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams.get("tab"), searchParams.get("team"), searchParams.get("userId")]);
 
   useEffect(() => {
     roomsData
@@ -197,10 +235,18 @@ export default function AdminChatPage() {
 
   const isDirectParticipant = useMemo(() => {
     if (!direct.activeConversationId || !user?._id) return false;
+    // Official Team threads: any staff can send (server auto-adds participant).
+    if (direct.activeKind === "official") return true;
     const conv = direct.conversations.find((c) => c._id === direct.activeConversationId);
     if (!conv) return true; // newly opened before list refresh
+    if (conv.kind === "official") return true;
     return (conv.participants ?? []).some((p) => p._id === user._id);
-  }, [direct.activeConversationId, direct.conversations, user?._id]);
+  }, [
+    direct.activeConversationId,
+    direct.activeKind,
+    direct.conversations,
+    user?._id,
+  ]);
 
   const canSendDirect = isDirectParticipant && !direct.sending;
 
@@ -302,17 +348,51 @@ export default function AdminChatPage() {
             ) : (
               <GlassCard className="h-full overflow-hidden border-admin-border/40" noContentPadding>
                 <div className="flex h-full flex-col">
-                  <div className="border-b border-admin-border/40 px-4 py-3">
-                    <h3 className="text-sm font-semibold text-admin-text">{t("chat.directInbox")}</h3>
-                    <p className="text-[11px] text-admin-text-dim">{t("chat.directInboxDesc")}</p>
+                  <div className="border-b border-admin-border/40 px-4 py-3 space-y-2">
+                    <h3 className="text-sm font-semibold text-admin-text">
+                      {direct.inboxMode === "team"
+                        ? t("chat.teamInbox")
+                        : t("chat.directInbox")}
+                    </h3>
+                    <p className="text-[11px] text-admin-text-dim">
+                      {direct.inboxMode === "team"
+                        ? t("chat.teamInboxDesc")
+                        : t("chat.directInboxDesc")}
+                    </p>
+                    <div className="flex gap-1.5">
+                      {(
+                        [
+                          { id: "team" as const, label: t("chat.inboxTeam") },
+                          { id: "all" as const, label: t("chat.inboxAll") },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => direct.setInboxMode(tab.id)}
+                          className={`rounded-lg px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider border transition-colors ${
+                            direct.inboxMode === tab.id
+                              ? "border-admin-accent/50 bg-admin-accent/15 text-admin-accent"
+                              : "border-admin-border text-admin-text-dim hover:text-admin-text"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <DirectConversationList
                     conversations={direct.conversations}
                     activeConversationId={direct.activeConversationId}
                     currentUserId={user._id}
                     loading={direct.loadingList}
-                    onSelect={(id, title) => {
-                      void direct.openConversation(id, title);
+                    emptyHint={
+                      direct.inboxMode === "team"
+                        ? t("chat.teamInboxEmpty")
+                        : undefined
+                    }
+                    onSelect={(id, title, kind) => {
+                      void direct.openConversation(id, title, kind);
                     }}
                   />
                 </div>

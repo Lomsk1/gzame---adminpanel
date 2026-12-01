@@ -1,4 +1,7 @@
-/** Treat missing / sentinel / garbage signup_ip values as unknown for UI. */
+/**
+ * Display signup IP *cluster id* (hash prefix) — never a raw IP.
+ * Accepts legacy sentinel garbage and hex cluster/hash values.
+ */
 const INVALID = new Set(["", "unknown", "undefined", "null", "::", "0.0.0.0"]);
 
 export function isUsableSignupIp(ip?: string | null): ip is string {
@@ -9,6 +12,11 @@ export function isUsableSignupIp(ip?: string | null): ip is string {
   return true;
 }
 
-export function displaySignupIp(ip?: string | null): string | null {
-  return isUsableSignupIp(ip) ? ip.trim() : null;
+/** Prefer cluster id; fall back to legacy `signup_ip` field (now also a cluster id from API). */
+export function displaySignupIp(
+  ipOrCluster?: string | null,
+  cluster?: string | null,
+): string | null {
+  if (isUsableSignupIp(cluster)) return cluster.trim();
+  return isUsableSignupIp(ipOrCluster) ? ipOrCluster.trim() : null;
 }

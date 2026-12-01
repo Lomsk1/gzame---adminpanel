@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import {
   AlertTriangle,
+  Flag,
   LifeBuoy,
   Loader2,
   MessageSquareWarning,
@@ -46,12 +47,13 @@ export default function RiskPage() {
   const [disputesOpen, setDisputesOpen] = useState<number | null>(null);
   const [supportOpen, setSupportOpen] = useState<number | null>(null);
   const [ipSummary, setIpSummary] = useState<IpSummary | null>(null);
+  const [countryChangesOpen, setCountryChangesOpen] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [mod, reports, ip, support] = await Promise.allSettled([
+      const [mod, reports, ip, support, countryChanges] = await Promise.allSettled([
         axiosAuth.get<{
           data?: {
             open?: number | Record<string, number>;
@@ -69,6 +71,9 @@ export default function RiskPage() {
           "/api/v1/support/admin/tickets",
           { params: { status: "open", limit: 1 } },
         ),
+        axiosAuth.get<{ total?: number }>("/api/v1/auth/country-change-requests", {
+          params: { status: "pending", limit: 1 },
+        }),
       ]);
 
       if (mod.status === "fulfilled") {
@@ -98,6 +103,12 @@ export default function RiskPage() {
         setSupportOpen(d?.data?.open ?? d?.data?.totalOpen ?? d?.total ?? null);
       } else {
         setSupportOpen(null);
+      }
+
+      if (countryChanges.status === "fulfilled") {
+        setCountryChangesOpen(countryChanges.value.data?.total ?? 0);
+      } else {
+        setCountryChangesOpen(null);
       }
     } catch (err) {
       setError(adminErrorMessage(err, t("ops.loadFailed")));
@@ -140,6 +151,13 @@ export default function RiskPage() {
       href: "/support",
       tone: "text-admin-primary",
     },
+    {
+      label: t("risk.countryChanges"),
+      value: countryChangesOpen,
+      icon: Flag,
+      href: "/users/country-changes",
+      tone: "text-admin-warning",
+    },
   ];
 
   const attention = useMemo(() => {
@@ -180,11 +198,20 @@ export default function RiskPage() {
         href: "/support",
       });
     }
+    if (typeof countryChangesOpen === "number" && countryChangesOpen > 0) {
+      items.push({
+        id: "country-changes",
+        type: t("risk.countryChanges"),
+        severity: countryChangesOpen >= 5 ? "medium" : "low",
+        count: countryChangesOpen,
+        href: "/users/country-changes",
+      });
+    }
     return items.sort((a, b) => {
       const rank: Record<AttentionSeverity, number> = { high: 0, medium: 1, low: 2 };
       return rank[a.severity] - rank[b.severity];
     });
-  }, [moderationOpen, disputesOpen, ipSummary, supportOpen, t]);
+  }, [moderationOpen, disputesOpen, ipSummary, supportOpen, countryChangesOpen, t]);
 
   const fmt = (n: number | null) => {
     if (n == null || Number.isNaN(n)) return "—";

@@ -7,8 +7,9 @@ import { AdminConfirmWrapper } from "../wrapper/wrapper";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
-import { useRevalidator } from "react-router";
+import { Link, useNavigate, useRevalidator } from "react-router";
 import { UserModerationPanel } from "../users/user-moderation-panel";
+import { UserAiQuotaPanel } from "../users/user-ai-quota-panel";
 import { UserSubscriptionPanel } from "../users/user-subscription-panel";
 import type { UserActivityLogsType } from "../../types/logss/log";
 import useUserStore from "../../store/user/user";
@@ -16,6 +17,13 @@ import ButtonCloseDrawer from "../ui/button-close-drawer";
 import { useAdminT } from "../../store/locale/locale";
 import { displaySignupIp } from "../../helper/signup-ip";
 import { countryToFlag, getCountryName } from "../../lib/countries";
+
+function formatUsd(v: number): string {
+    if (v === 0) return "$0";
+    if (v < 0.01) return `$${v.toFixed(4)}`;
+    if (v < 100) return `$${v.toFixed(2)}`;
+    return `$${Math.round(v).toLocaleString()}`;
+}
 
 
 interface UserDetailDrawerProps {
@@ -56,13 +64,89 @@ const PRIORITY_KEYS = {
     CRITICAL: "common.priority.critical",
 } as const;
 
+function UserAiSpendSnippet({ userId }: { userId: string }) {
+    const { t } = useAdminT();
+    const { data: d7, error: e7 } = useSWR<{ status: string; data: { totals: { costUsd: number; calls: number } } }>(
+        userId ? `/api/v1/stats/ai-usage/users/${userId}?days=7` : null,
+        fetcher,
+        { revalidateOnFocus: false },
+    );
+    const { data: d30 } = useSWR<{ status: string; data: { totals: { costUsd: number; calls: number } } }>(
+        userId ? `/api/v1/stats/ai-usage/users/${userId}?days=30` : null,
+        fetcher,
+        { revalidateOnFocus: false },
+    );
+    const c7 = d7?.data?.totals?.costUsd;
+    const c30 = d30?.data?.totals?.costUsd;
+
+    return (
+        <section className="space-y-2 rounded-xl border border-admin-border/50 bg-admin-bg/20 p-3">
+            <label className="block text-[9px] font-black uppercase tracking-widest text-admin-primary">
+                {t("users.dossier.aiSpend")}
+            </label>
+            {e7 ? (
+                <p className="text-[10px] text-admin-error">{t("users.dossier.aiSpendLoadError")}</p>
+            ) : (
+                <p className="font-mono text-sm text-admin-text">
+                    {c7 == null ? "…" : formatUsd(c7)}
+                    <span className="text-admin-text-dim"> / </span>
+                    {c30 == null ? "…" : formatUsd(c30)}
+                </p>
+            )}
+            <Link
+                to={`/ai/expenses?userId=${userId}`}
+                className="inline-block text-[10px] font-semibold text-admin-primary hover:underline"
+            >
+                {t("users.dossier.aiSpendLink")}
+            </Link>
+        </section>
+    );
+}
+
+function UserPushReachabilitySnippet({ userId }: { userId: string }) {
+    const { t } = useAdminT();
+    const { data, error } = useSWR<{
+        status: string;
+        data: { push_reachability?: { expo?: number; fcm?: number } };
+    }>(userId ? `/api/v1/auth/users/${userId}` : null, fetcher, {
+        revalidateOnFocus: false,
+    });
+    const expo = data?.data?.push_reachability?.expo;
+    const fcm = data?.data?.push_reachability?.fcm;
+    const total = (expo ?? 0) + (fcm ?? 0);
+
+    return (
+        <section className="space-y-2 rounded-xl border border-admin-border/50 bg-admin-bg/20 p-3">
+            <label className="block text-[9px] font-black uppercase tracking-widest text-admin-primary">
+                {t("users.dossier.pushReachability")}
+            </label>
+            {error ? (
+                <p className="text-[10px] text-admin-error">{t("users.toast.uplinkFailure")}</p>
+            ) : expo == null ? (
+                <p className="font-mono text-sm text-admin-text-dim">…</p>
+            ) : total === 0 ? (
+                <p className="text-[10px] text-admin-warning">{t("users.dossier.pushReachNone")}</p>
+            ) : (
+                <p className="font-mono text-sm text-admin-text">
+                    {t("users.dossier.pushReachExpo", { count: expo })}
+                    <span className="text-admin-text-dim"> · </span>
+                    {t("users.dossier.pushReachFcm", { count: fcm ?? 0 })}
+                </p>
+            )}
+        </section>
+    );
+}
+
 export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp, onFilterByCountry, onFilterByIpCountry }: UserDetailDrawerProps) => {
     const { t } = useAdminT();
     const revalidator = useRevalidator();
+    const navigate = useNavigate();
 
     /* Store */
     const adminStore = useUserStore((state) => state.user);
     const viewerIsAdmin = adminStore?.role === "admin";
+    const viewerIsStaff =
+        adminStore?.role === "admin" || adminStore?.role === "moderator";
 
     /* States */
     const [isProcessing, setIsProcessing] = useState<boolean>(false);
@@ -101,7 +185,8 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
         }
     );
 
-    const signupIp = displaySignupIp(user.signup_ip) || "";
+    const signupIp =
+        displaySignupIp(user.signup_ip, user.signup_ip_cluster) || "";
     const { data: ipPeersResponse, isLoading: ipPeersLoading } = useSWR<SignupIpPeersResponse>(
         signupIp
             ? `/api/v1/auth/users/by-signup-ip?ip=${encodeURIComponent(signupIp)}`
@@ -113,6 +198,28 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
         }
     );
     const ipPeers = (ipPeersResponse?.data ?? []).filter((peer) => peer._id !== user._id);
+
+    const { data: countryChangeHistory } = useSWR<{
+        data?: {
+            history?: Array<{
+                _id: string;
+                from_country?: string;
+                to_country: string;
+                reason: string;
+                status: string;
+                admin_note?: string;
+                created_at: string;
+            }>;
+            profile?: {
+                country_confirmed_at?: string;
+                country_changed_at?: string;
+            } | null;
+        };
+    }>(
+        user._id ? `/api/v1/auth/users/${user._id}/country-changes` : null,
+        fetcher,
+        { revalidateOnFocus: false, dedupingInterval: 60_000 },
+    );
 
     const latestSession = response?.data?.[0];
     const percentageScores: Partial<Record<Exclude<Psychotype, "PENDING">, number>> =
@@ -176,28 +283,36 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
                 priority: priority,
                 actionUrl,
             });
-            const push = (res.data as { push?: { sent?: number; failed?: number }; pushWarning?: string })?.push;
-            const sent = Number(push?.sent ?? 0);
-            const failed = Number(push?.failed ?? 0);
-            const pushWarning = (res.data as { pushWarning?: string })?.pushWarning;
+            const payload = res.data as {
+                push?: { sent?: number; failed?: number; reason?: string };
+                pushStatus?: string;
+                pushWarning?: string;
+            };
+            const sent = Number(payload.push?.sent ?? 0);
+            const failed = Number(payload.push?.failed ?? 0);
+            const pushWarning = payload.pushWarning;
+            const pushStatus = payload.pushStatus;
 
             if (sent > 0) {
                 toast.success(t("users.toast.signalReceived"), {
                     id: toastId,
                     description: t("users.toast.pushDelivered", { count: sent }),
                 });
-            } else if (pushWarning) {
-                toast.success(t("users.toast.signalReceived"), {
+            } else if (pushStatus === "PUSH_ERROR" || failed > 0) {
+                toast.warning(t("users.toast.signalSavedNoPush"), {
                     id: toastId,
-                    description: t("users.toast.pushWarning", { warning: pushWarning }),
-                });
-            } else if (failed > 0) {
-                toast.success(t("users.toast.signalReceived"), {
-                    id: toastId,
-                    description: t("users.toast.pushFailed", { count: failed }),
+                    description:
+                        pushWarning ||
+                        t("users.toast.pushFailed", { count: failed || 1 }),
                 });
             } else {
-                toast.success(t("users.toast.signalReceived"), { id: toastId });
+                toast.warning(t("users.toast.signalSavedNoPush"), {
+                    id: toastId,
+                    description:
+                        pushWarning
+                            ? t("users.toast.pushWarning", { warning: pushWarning })
+                            : t("users.toast.pushNoTokens"),
+                });
             }
             setShowDirectiveModal(false);
             setDirectiveMessage("");
@@ -325,7 +440,52 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
                             <div className="p-4 rounded-xl bg-admin-error/5 border border-admin-error/20">
                                 <label className="text-[8px] font-black text-admin-error uppercase mb-1 block">{t("users.dossier.coreTrauma")}</label>
                                 <p className="text-xs font-bold text-admin-text leading-tight">{user.greatestPain || t("users.dossier.unstated")}</p>
+                                {(user.pain_themes?.length ?? 0) > 0 ? (
+                                    <div className="mt-3 space-y-1.5">
+                                        <label className="text-[8px] font-black text-admin-error/80 uppercase block">
+                                            {t("users.dossier.painThemes")}
+                                        </label>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {user.pain_themes!.map((theme) => (
+                                                <span
+                                                    key={theme}
+                                                    className="rounded-md bg-admin-error/10 border border-admin-error/20 px-2 py-0.5 text-[10px] font-mono text-admin-text"
+                                                >
+                                                    {theme}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ) : null}
                             </div>
+                            {user.onboardingLetter ? (
+                                <div className="p-4 rounded-xl bg-admin-bg border border-admin-border space-y-3">
+                                    <label className="text-[8px] font-black text-admin-primary uppercase mb-1 block">
+                                        {t("users.dossier.onboardingLetter")}
+                                    </label>
+                                    {[
+                                        ["whyNow", t("users.dossier.letterWhyNow")],
+                                        ["becomeInOneYear", t("users.dossier.letterBecome")],
+                                        ["lifeIfAchieved", t("users.dossier.letterLife")],
+                                    ].map(([key, label]) => {
+                                        const text =
+                                            user.onboardingLetter?.[
+                                                key as "whyNow" | "becomeInOneYear" | "lifeIfAchieved"
+                                            ];
+                                        if (!text) return null;
+                                        return (
+                                            <div key={key}>
+                                                <p className="text-[9px] font-bold uppercase text-admin-text-dim">
+                                                    {label}
+                                                </p>
+                                                <p className="text-xs text-admin-text leading-relaxed whitespace-pre-wrap">
+                                                    {text}
+                                                </p>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            ) : null}
                             <div className="p-4 rounded-xl bg-admin-bg border border-admin-border">
                                 <label className="text-[8px] font-black text-admin-primary uppercase mb-1 block">{t("users.dossier.bioPacket")}</label>
                                 <p className="text-xs text-admin-text-dim italic leading-relaxed">"{user.bio || t("users.dossier.noDirective")}"</p>
@@ -495,12 +655,75 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
                             </div>
                         </section>
 
+                        <section className="space-y-3">
+                            <label className="text-[9px] font-black text-admin-primary uppercase tracking-[0.2em] block">
+                                {t("users.dossier.countryChanges")}
+                            </label>
+                            <div className="p-4 rounded-xl bg-admin-bg/40 border border-admin-border/50 space-y-2">
+                                {countryChangeHistory?.data?.profile?.country_confirmed_at ? (
+                                    <p className="text-[10px] text-admin-text-dim font-mono">
+                                        {t("users.dossier.countryConfirmed")}:{" "}
+                                        {new Date(
+                                            countryChangeHistory.data.profile.country_confirmed_at,
+                                        ).toLocaleString()}
+                                    </p>
+                                ) : null}
+                                {(countryChangeHistory?.data?.history?.length ?? 0) === 0 ? (
+                                    <p className="text-[10px] text-admin-text-dim italic">
+                                        {t("users.dossier.noCountryChanges")}
+                                    </p>
+                                ) : (
+                                    <ul className="space-y-2">
+                                        {countryChangeHistory!.data!.history!.map((req) => (
+                                            <li
+                                                key={req._id}
+                                                className="rounded border border-admin-border/40 bg-admin-card/30 px-2.5 py-2 text-[10px]"
+                                            >
+                                                <p className="font-mono text-admin-text">
+                                                    {(req.from_country ?? "—").toUpperCase()} →{" "}
+                                                    {req.to_country.toUpperCase()} · {req.status}
+                                                </p>
+                                                <p className="text-admin-text-dim mt-0.5">{req.reason}</p>
+                                                {req.admin_note ? (
+                                                    <p className="text-admin-warning mt-0.5">
+                                                        {req.admin_note}
+                                                    </p>
+                                                ) : null}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                                <Link
+                                    to="/users/country-changes"
+                                    className="inline-block text-[10px] font-semibold text-admin-primary hover:underline"
+                                >
+                                    {t("pages.countryChanges.title")}
+                                </Link>
+                            </div>
+                        </section>
+
                         {viewerIsAdmin ? (
                             <UserSubscriptionPanel
                                 key={`sub-${user._id}`}
                                 user={user}
                                 onChanged={() => revalidator.revalidate()}
                             />
+                        ) : null}
+
+                        {viewerIsAdmin ? (
+                            <UserAiQuotaPanel
+                                key={`aiq-${user._id}`}
+                                user={user}
+                                onChanged={() => revalidator.revalidate()}
+                            />
+                        ) : null}
+
+                        {viewerIsAdmin ? (
+                            <UserAiSpendSnippet userId={user._id} />
+                        ) : null}
+
+                        {viewerIsAdmin ? (
+                            <UserPushReachabilitySnippet userId={user._id} />
                         ) : null}
 
                         {/* --- MODERATION --- */}
@@ -511,6 +734,27 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
                         />
 
                         <div className="space-y-3">
+                            {viewerIsStaff ? (
+                                <ButtonComponent
+                                    variant="secondary"
+                                    size="sm"
+                                    className="w-full text-[10px]"
+                                    onClick={() => {
+                                        const params = new URLSearchParams({
+                                            tab: "direct",
+                                            team: "1",
+                                            userId: user._id,
+                                        });
+                                        if (user.nickname) {
+                                            params.set("nickname", user.nickname);
+                                        }
+                                        onClose();
+                                        navigate(`/rooms?${params.toString()}`);
+                                    }}
+                                >
+                                    {t("users.dossier.messageInChat")}
+                                </ButtonComponent>
+                            ) : null}
                             {viewerIsAdmin ? (
                                 <ButtonComponent variant="oracle" size="sm" className="w-full text-[10px]" onClick={() => setShowDirectiveModal(true)}>
                                     {t("users.dossier.broadcastDirective")}

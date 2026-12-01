@@ -1,71 +1,32 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { AdminDrawerShell } from "./admin-drawer-shell";
-import { AdminInput } from "../ui/input-form";
 import { useAdminT } from "../../store/locale/locale";
 import type { Specialist, SpecialistCategory } from "../../types/specialist/specialist";
 import {
   AvatarUploadField,
   ChipToggleGroup,
   COUNTRY_OPTIONS,
+  COUNTRY_PRESETS,
   CURRENCY_OPTIONS,
   FormSection,
-  KYC_OPTIONS,
   LANGUAGE_OPTIONS,
-  LIFE_SPHERES,
-  TRUST_TIER_OPTIONS,
-  type TrustTierValue,
+  LANGUAGE_PRESETS,
+  SPECIALTY_SUGGESTIONS,
+  suggestedTagsForSpecialty,
+  draftsFromSpecialistServices,
+  emptySpecialistServiceDraft,
+  WizardField,
+  WizardHintBanner,
+  WizardToggleRow,
+  WIZARD_INPUT_CLASS,
+  type SpecialistServiceDraft,
 } from "../specialists";
 
 function categoryIds(spec: Specialist): string[] {
   return (spec.categories || []).map((c) => (typeof c === "string" ? c : c._id));
 }
 
-function resolveSpecialistId(value?: string | { _id?: string } | null): string {
-  if (!value) return "";
-  if (typeof value === "string") return value;
-  return value._id ? String(value._id) : "";
-}
-
-function sameSpecialistId(a: unknown, b: unknown): boolean {
-  if (!a || !b) return false;
-  return String(a) === String(b);
-}
-
-function AmbassadorToggleCard({
-  checked,
-  onChange,
-  title,
-  description,
-}: {
-  checked: boolean;
-  onChange: (next: boolean) => void;
-  title: string;
-  description: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={() => onChange(!checked)}
-      className={`flex w-full items-start gap-3 rounded-xl border px-4 py-3.5 text-left transition-all ${
-        checked
-          ? "border-admin-primary bg-admin-primary/15 shadow-[0_0_0_1px_rgba(var(--admin-primary-rgb),0.25)]"
-          : "border-admin-border/70 bg-admin-panel/30 hover:border-admin-border hover:bg-admin-panel/50"
-      }`}
-    >
-      <span
-        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border text-[11px] font-black transition-colors ${
-          checked ? "border-admin-primary bg-admin-primary text-admin-bg" : "border-admin-border bg-admin-bg/40"
-        }`}
-      >
-        {checked ? "✓" : ""}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-bold text-admin-text">{title}</span>
-        <span className="mt-1 block text-xs leading-relaxed text-admin-text-dim">{description}</span>
-      </span>
-    </button>
-  );
-}
+export type AppLanguageCode = "en" | "ka" | "ru" | "ja";
 
 export type SpecialistFormData = {
   avatarFile?: File | null;
@@ -80,43 +41,28 @@ export type SpecialistFormData = {
   specialty: string;
   isActive: boolean;
   portalEmail?: string;
-  suggestedSpheres?: string[];
-  /** See all client Life Map spheres + custom areas (bypasses client share selection). */
-  fullClientAccess?: boolean;
-  serviceTitle?: string;
-  serviceDuration?: number;
-  servicePrice?: number | string;
-  serviceCurrency?: string;
-  kycStatus?: Specialist["kyc_status"];
-  monthlyClientLimit?: number;
+  /** App UI language for the specialist login (User.language). */
+  appLanguage?: AppLanguageCode;
+  /** When false, create portal login but do not email credentials yet. Default true. */
+  sendInviteNow?: boolean;
+  services?: SpecialistServiceDraft[];
   countries?: string[];
   languages?: string[];
-  isAmbassador?: boolean;
-  ambassadorCountryCode?: string;
-  ambassadorRecruitIds?: string[];
-  referredBySpecialistId?: string;
+  /** Optional referrer code — create only. */
   applyReferralCode?: string;
-  regenerateAmbassadorCode?: boolean;
-  trustTier?: Specialist["trust_tier"];
-  legalName?: string;
-  entityType?: string;
-  taxId?: string;
-  taxCountry?: string;
-  addressLine1?: string;
-  addressCity?: string;
-  addressPostalCode?: string;
-  addressCountry?: string;
-  payoutRailOverride?: "auto" | "connect" | "platform";
-  payoutMethod?: "none" | "bank" | "wise" | "payoneer" | "other";
-  payoutAccountHolder?: string;
-  payoutIban?: string;
-  payoutBankName?: string;
-  payoutWiseEmail?: string;
-  payoutPayoneerEmail?: string;
-  payoutOther?: string;
 };
 
-type EditorTab = "profile" | "reach" | "links" | "portal";
+type WizardStep = "profile" | "service" | "portal";
+
+/** Edit only: card (profile+reach), service, portal. Create is a single account form. */
+const EDIT_WIZARD_STEPS: WizardStep[] = ["profile", "service", "portal"];
+
+const APP_LANGUAGE_OPTIONS: { value: AppLanguageCode; label: string }[] = [
+  { value: "en", label: "English" },
+  { value: "ka", label: "ქართული" },
+  { value: "ru", label: "Русский" },
+  { value: "ja", label: "日本語" },
+];
 
 interface Props {
   specialist: Specialist | null;
@@ -125,13 +71,12 @@ interface Props {
   onClose: () => void;
   onSave: (data: SpecialistFormData) => void;
   isSubmitting?: boolean;
+  /** Full-page wizard (new/edit routes) vs side drawer. */
+  variant?: "drawer" | "page";
 }
 
-const EDITOR_TABS: EditorTab[] = ["profile", "reach", "links", "portal"];
-
-const inputLabelClass = "text-[11px] font-black text-admin-text-dim uppercase tracking-widest block mb-1.5";
-const inputFieldClass =
-  "w-full rounded-xl border border-admin-border bg-admin-panel/40 p-3 text-sm text-admin-text outline-none transition-colors focus:border-admin-primary no-spinner";
+const inputLabelClass = "text-sm font-semibold text-admin-text block mb-1.5";
+const inputFieldClass = WIZARD_INPUT_CLASS;
 
 export const SpecialistEditorDrawer = ({
   specialist,
@@ -140,9 +85,13 @@ export const SpecialistEditorDrawer = ({
   onClose,
   onSave,
   isSubmitting,
+  variant = "drawer",
 }: Props) => {
   const { t } = useAdminT();
-  const [activeTab, setActiveTab] = useState<EditorTab>("profile");
+  const isPage = variant === "page";
+  const isCreate = !specialist;
+  const WIZARD_STEPS = EDIT_WIZARD_STEPS;
+  const [step, setStep] = useState<WizardStep>("profile");
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(specialist?.avatar ?? null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -158,29 +107,10 @@ export const SpecialistEditorDrawer = ({
   const [specialty, setSpecialty] = useState(specialist?.specialty ?? "");
   const [isActive, setIsActive] = useState(specialist?.isActive !== false);
   const [portalEmail, setPortalEmail] = useState(specialist?.portal_user_email ?? "");
-  const [kycStatus, setKycStatus] = useState<Specialist["kyc_status"]>(
-    specialist?.kyc_status ?? "none",
-  );
-  const [trustTier, setTrustTier] = useState<TrustTierValue>(
-    (specialist?.trust_tier as TrustTierValue) ?? "T0",
-  );
-  const [suggestedSpheres, setSuggestedSpheres] = useState<string[]>(
-    specialist?.suggested_spheres ?? [],
-  );
-  const [fullClientAccess, setFullClientAccess] = useState(
-    specialist?.full_client_access === true,
-  );
-  const existingService = specialist?.services?.[0];
-  const [serviceTitle, setServiceTitle] = useState(existingService?.title ?? "");
-  const [serviceDuration, setServiceDuration] = useState(existingService?.duration_minutes ?? 60);
-  const [servicePrice, setServicePrice] = useState<number | string>(
-    existingService?.price_cents != null ? existingService.price_cents / 100 : "",
-  );
-  const [serviceCurrency, setServiceCurrency] = useState(
-    existingService?.currency?.toLowerCase() ?? "eur",
-  );
-  const [monthlyClientLimit, setMonthlyClientLimit] = useState(
-    specialist?.monthly_client_limit ?? 10,
+  const [appLanguage, setAppLanguage] = useState<AppLanguageCode>("en");
+  const [sendInviteNow, setSendInviteNow] = useState(true);
+  const [serviceDrafts, setServiceDrafts] = useState<SpecialistServiceDraft[]>(() =>
+    draftsFromSpecialistServices(specialist?.services),
   );
   const [selectedCountries, setSelectedCountries] = useState<string[]>(
     specialist?.countries ?? [],
@@ -188,56 +118,7 @@ export const SpecialistEditorDrawer = ({
   const [selectedLanguages, setSelectedLanguages] = useState<string[]>(
     specialist?.languages ?? [],
   );
-  const [isAmbassador, setIsAmbassador] = useState(specialist?.is_ambassador ?? false);
-  const [ambassadorCountryCode, setAmbassadorCountryCode] = useState(
-    specialist?.ambassador_country_code ?? "",
-  );
-  const [referredBySpecialistId, setReferredBySpecialistId] = useState(() =>
-    resolveSpecialistId(
-      specialist?.referred_by_specialist_id ?? specialist?.referred_by_specialist ?? null,
-    ),
-  );
-  const [ambassadorRecruitIds, setAmbassadorRecruitIds] = useState<string[]>(() =>
-    specialist?._id
-      ? allSpecialists
-          .filter((s) => sameSpecialistId(s.referred_by_specialist_id, specialist._id))
-          .map((s) => s._id)
-      : [],
-  );
   const [applyReferralCode, setApplyReferralCode] = useState("");
-  const [regenerateAmbassadorCode, setRegenerateAmbassadorCode] = useState(false);
-  const [legalName, setLegalName] = useState((specialist as { legal_name?: string })?.legal_name ?? "");
-  const [entityType, setEntityType] = useState((specialist as { entity_type?: string })?.entity_type ?? "");
-  const [taxId, setTaxId] = useState((specialist as { tax_id?: string })?.tax_id ?? "");
-  const [taxCountry, setTaxCountry] = useState((specialist as { tax_country?: string })?.tax_country ?? "");
-  const [addressLine1, setAddressLine1] = useState((specialist as { address_line1?: string })?.address_line1 ?? "");
-  const [addressCity, setAddressCity] = useState((specialist as { address_city?: string })?.address_city ?? "");
-  const [addressPostalCode, setAddressPostalCode] = useState(
-    (specialist as { address_postal_code?: string })?.address_postal_code ?? "",
-  );
-  const [addressCountry, setAddressCountry] = useState(
-    (specialist as { address_country?: string })?.address_country ?? "",
-  );
-  const [payoutRailOverride, setPayoutRailOverride] = useState<
-    "auto" | "connect" | "platform"
-  >(specialist?.payout_rail_override ?? "auto");
-  const [payoutMethod, setPayoutMethod] = useState<
-    "none" | "bank" | "wise" | "payoneer" | "other"
-  >(specialist?.payout_method ?? "none");
-  const [payoutAccountHolder, setPayoutAccountHolder] = useState(
-    specialist?.payout_details?.account_holder ?? "",
-  );
-  const [payoutIban, setPayoutIban] = useState(specialist?.payout_details?.iban ?? "");
-  const [payoutBankName, setPayoutBankName] = useState(
-    specialist?.payout_details?.bank_name ?? "",
-  );
-  const [payoutWiseEmail, setPayoutWiseEmail] = useState(
-    specialist?.payout_details?.wise_email ?? "",
-  );
-  const [payoutPayoneerEmail, setPayoutPayoneerEmail] = useState(
-    specialist?.payout_details?.payoneer_email ?? "",
-  );
-  const [payoutOther, setPayoutOther] = useState(specialist?.payout_details?.other ?? "");
 
   const categoryOptions = useMemo(
     () =>
@@ -269,71 +150,6 @@ export const SpecialistEditorDrawer = ({
     [],
   );
 
-  const sphereOptions = useMemo(
-    () => LIFE_SPHERES.map((s) => ({ value: s.id, label: s.label })),
-    [],
-  );
-
-  const recruitOptions = useMemo(
-    () =>
-      allSpecialists
-        .filter((s) => s._id !== specialist?._id && !s.is_ambassador)
-        .map((s) => ({
-          value: s._id,
-          label: s.name,
-          hint: s.specialty || s.countries?.join(", "),
-        })),
-    [allSpecialists, specialist?._id],
-  );
-
-  const referredByOptions = useMemo(() => {
-    const ambassadors = allSpecialists.filter(
-      (s) => s._id !== specialist?._id && s.is_ambassador,
-    );
-    if (
-      referredBySpecialistId &&
-      !ambassadors.some((s) => s._id === referredBySpecialistId)
-    ) {
-      const current = allSpecialists.find((s) => s._id === referredBySpecialistId);
-      if (current) return [...ambassadors, current];
-    }
-    return ambassadors;
-  }, [allSpecialists, specialist?._id, referredBySpecialistId]);
-
-  const referredByName = useMemo(() => {
-    if (!referredBySpecialistId) return "";
-    const match = allSpecialists.find((s) => s._id === referredBySpecialistId);
-    if (match) return match.name;
-    if (specialist?.referred_by_specialist?.name) return specialist.referred_by_specialist.name;
-    return referredBySpecialistId;
-  }, [allSpecialists, referredBySpecialistId, specialist?.referred_by_specialist?.name]);
-
-  const attachedRecruitNames = useMemo(
-    () =>
-      ambassadorRecruitIds
-        .map((id) => allSpecialists.find((s) => s._id === id)?.name ?? id)
-        .filter(Boolean),
-    [ambassadorRecruitIds, allSpecialists],
-  );
-
-  useEffect(() => {
-    if (specialist?._id) {
-      setAmbassadorRecruitIds(
-        allSpecialists
-          .filter((s) => sameSpecialistId(s.referred_by_specialist_id, specialist._id))
-          .map((s) => s._id),
-      );
-      setReferredBySpecialistId(
-        resolveSpecialistId(
-          specialist.referred_by_specialist_id ?? specialist.referred_by_specialist ?? null,
-        ),
-      );
-    } else {
-      setAmbassadorRecruitIds([]);
-      setReferredBySpecialistId("");
-    }
-  }, [specialist?._id, specialist?.referred_by_specialist_id, specialist?.referred_by_specialist, allSpecialists]);
-
   useEffect(() => {
     return () => {
       if (avatarFile && avatarPreviewUrl && avatarPreviewUrl.startsWith("blob:")) {
@@ -360,10 +176,103 @@ export const SpecialistEditorDrawer = ({
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  const stepIndex = WIZARD_STEPS.indexOf(step);
+
+  const pricedServiceReady = serviceDrafts.some(
+    (d) =>
+      d.title.trim().length > 0 &&
+      d.price !== "" &&
+      Number(d.price) > 0,
+  );
+
+  const updateServiceDraft = (
+    key: string,
+    patch: Partial<SpecialistServiceDraft>,
+  ) => {
+    setServiceDrafts((prev) =>
+      prev.map((d) => {
+        if (d.key !== key) {
+          if (patch.featured === true) return { ...d, featured: false };
+          return d;
+        }
+        return { ...d, ...patch };
+      }),
+    );
+  };
+
+  const addServiceDraft = () => {
+    setServiceDrafts((prev) => [...prev, emptySpecialistServiceDraft()]);
+  };
+
+  const removeServiceDraft = (key: string) => {
+    setServiceDrafts((prev) => {
+      if (prev.length <= 1) {
+        return [emptySpecialistServiceDraft()];
+      }
+      return prev.filter((d) => d.key !== key);
+    });
+  };
+
+  const checklist = useMemo(() => {
+    const items = [
+      { ok: name.trim().length > 0, labelKey: "specialists.wizard.check.name" as const },
+      { ok: selectedIds.length > 0, labelKey: "specialists.wizard.check.categories" as const },
+      { ok: selectedCountries.length > 0, labelKey: "specialists.wizard.check.countries" as const },
+      {
+        ok: selectedLanguages.length > 0,
+        labelKey: "specialists.wizard.check.languages" as const,
+        optional: true,
+      },
+      {
+        ok: bio.trim().length > 0,
+        labelKey: "specialists.wizard.check.bio" as const,
+        optional: true,
+      },
+      {
+        ok: pricedServiceReady,
+        labelKey: "specialists.wizard.check.service" as const,
+      },
+      {
+        ok: Boolean(specialist?.portal_enabled) || portalEmail.trim().length > 0,
+        labelKey: "specialists.wizard.check.portal" as const,
+        optional: Boolean(specialist?.portal_enabled),
+      },
+    ];
+    const required = items.filter((i) => !("optional" in i && i.optional));
+    const score = Math.round((required.filter((i) => i.ok).length / required.length) * 100);
+    return { items, score };
+  }, [
+    name,
+    bio,
+    selectedIds,
+    selectedCountries,
+    selectedLanguages,
+    pricedServiceReady,
+    specialist?.portal_enabled,
+    portalEmail,
+  ]);
+
+  const suggestedCategoryIds = useMemo(() => {
+    const hay = `${specialty} ${tagsText}`.toLowerCase();
+    if (!hay.trim()) return [] as string[];
+    return categories
+      .filter((cat) => {
+        const label = `${cat.title?.en ?? ""} ${cat.title?.ka ?? ""}`.toLowerCase();
+        return label && hay.includes(label.split(" ")[0]!);
+      })
+      .map((c) => c._id)
+      .slice(0, 3);
+  }, [categories, specialty, tagsText]);
+
   const handleSave = () => {
+    const emailTrimmed = portalEmail.trim();
+    if (isCreate && !emailTrimmed) {
+      window.alert(t("specialists.wizard.portalEmailRequired"));
+      return;
+    }
     const tags = tagsText
       .split(",")
-      .map((t) => t.trim())
+      .map((tag) => tag.trim())
       .filter(Boolean);
     onSave({
       avatarFile: avatarFile ?? undefined,
@@ -377,682 +286,944 @@ export const SpecialistEditorDrawer = ({
       tags,
       specialty: specialty.trim(),
       isActive,
-      portalEmail: portalEmail.trim() || undefined,
-      suggestedSpheres,
-      fullClientAccess,
-      serviceTitle,
-      serviceDuration,
-      servicePrice,
-      serviceCurrency,
-      kycStatus,
-      trustTier,
-      monthlyClientLimit,
+      portalEmail: emailTrimmed || undefined,
+      appLanguage,
+      sendInviteNow,
+      services: serviceDrafts,
       countries: selectedCountries,
       languages: selectedLanguages,
-      isAmbassador,
-      ambassadorCountryCode: ambassadorCountryCode.trim() || undefined,
-      ambassadorRecruitIds: isAmbassador ? ambassadorRecruitIds : undefined,
-      referredBySpecialistId: !isAmbassador ? referredBySpecialistId || undefined : undefined,
-      applyReferralCode: applyReferralCode.trim() || undefined,
-      regenerateAmbassadorCode: regenerateAmbassadorCode || undefined,
-      legalName: legalName.trim() || undefined,
-      entityType: entityType.trim() || undefined,
-      taxId: taxId.trim() || undefined,
-      taxCountry: taxCountry.trim() || undefined,
-      addressLine1: addressLine1.trim() || undefined,
-      addressCity: addressCity.trim() || undefined,
-      addressPostalCode: addressPostalCode.trim() || undefined,
-      addressCountry: addressCountry.trim() || undefined,
-      payoutRailOverride,
-      payoutMethod,
-      payoutAccountHolder: payoutAccountHolder.trim() || undefined,
-      payoutIban: payoutIban.trim() || undefined,
-      payoutBankName: payoutBankName.trim() || undefined,
-      payoutWiseEmail: payoutWiseEmail.trim() || undefined,
-      payoutPayoneerEmail: payoutPayoneerEmail.trim() || undefined,
-      payoutOther: payoutOther.trim() || undefined,
+      applyReferralCode: isCreate
+        ? applyReferralCode.trim() || undefined
+        : undefined,
     });
   };
 
+  const goNext = () => {
+    if (step === "profile" && !name.trim()) {
+      window.alert(t("specialists.wizard.nameRequired"));
+      return;
+    }
+    const next = WIZARD_STEPS[stepIndex + 1];
+    if (next) setStep(next);
+  };
+  const goBack = () => {
+    const prev = WIZARD_STEPS[stepIndex - 1];
+    if (prev) setStep(prev);
+  };
+  const isLastStep = stepIndex >= WIZARD_STEPS.length - 1;
+
   const footer = (
-    <button
-      type="button"
-      disabled={isSubmitting || !name.trim()}
-      onClick={handleSave}
-      className="w-full rounded-xl bg-admin-primary py-4 text-sm font-black uppercase tracking-widest text-white transition-all hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {isSubmitting
-        ? t("drawer.saving")
-        : specialist
-          ? t("specialists.editor.saveChanges")
-          : t("specialists.editor.create")}
-    </button>
+    <div className={`flex flex-wrap gap-2 ${isPage ? "w-full max-w-3xl" : ""}`}>
+      {stepIndex > 0 ? (
+        <button
+          type="button"
+          onClick={goBack}
+          disabled={isSubmitting}
+          className="rounded-xl border border-admin-border bg-admin-bg/40 px-4 py-3 text-sm font-bold text-admin-text-dim hover:text-admin-text disabled:opacity-50"
+        >
+          {t("specialists.wizard.back")}
+        </button>
+      ) : isPage ? (
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={isSubmitting}
+          className="rounded-xl border border-admin-border bg-admin-bg/40 px-4 py-3 text-sm font-bold text-admin-text-dim hover:text-admin-text disabled:opacity-50"
+        >
+          {t("common.cancel")}
+        </button>
+      ) : null}
+      {!isLastStep ? (
+        <button
+          type="button"
+          disabled={isSubmitting || (step === "profile" && !name.trim())}
+          onClick={goNext}
+          className="rounded-xl border border-admin-border bg-admin-bg/40 px-4 py-3 text-sm font-bold text-admin-text-dim hover:text-admin-text disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {t("specialists.wizard.next")}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        disabled={isSubmitting || !name.trim()}
+        onClick={handleSave}
+        className="flex-1 rounded-xl bg-admin-primary py-3 text-sm font-black uppercase tracking-widest text-white transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {isSubmitting ? t("drawer.saving") : t("specialists.editor.saveChanges")}
+      </button>
+    </div>
   );
 
-  return (
-    <AdminDrawerShell
-      isOpen
-      title={specialist ? t("specialists.editor.editTitle") : t("specialists.editor.newTitle")}
-      subtitle={specialist ? specialist.name : t("specialists.editor.directoryEntry")}
-      onClose={onClose}
-      isSubmitting={isSubmitting}
-      footer={footer}
-      panelClassName="max-w-2xl sm:max-w-xl md:max-w-2xl"
-    >
-      <div className="-mx-1 mb-4 flex gap-1.5 overflow-x-auto pb-1 custom-scrollbar sm:flex-wrap sm:overflow-visible">
-        {EDITOR_TABS.map((tabId) => (
-          <button
-            key={tabId}
-            type="button"
-            onClick={() => setActiveTab(tabId)}
-            className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 ${
-              activeTab === tabId
-                ? "border-admin-primary bg-admin-primary text-admin-bg shadow-sm"
-                : "border-admin-border bg-admin-bg/40 text-admin-text-dim hover:border-admin-primary/30 hover:text-admin-text"
-            }`}
-          >
-            {t(`specialists.editor.tab.${tabId}`)}
-          </button>
-        ))}
+  const stepChrome = (
+    <div className={`space-y-3 ${isPage ? "mb-0" : "mb-4"}`}>
+      {!isPage ? (
+        <>
+          <div className="flex gap-1">
+            {WIZARD_STEPS.map((id, i) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setStep(id)}
+                title={t(`specialists.wizard.step.${id}`)}
+                className={`h-1.5 flex-1 rounded-full transition-colors ${
+                  i <= stepIndex ? "bg-admin-primary" : "bg-admin-border/60"
+                }`}
+              />
+            ))}
+          </div>
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto pb-1 custom-scrollbar">
+            {WIZARD_STEPS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setStep(id)}
+                className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                  step === id
+                    ? "border-admin-primary bg-admin-primary text-admin-bg"
+                    : "border-admin-border bg-admin-bg/40 text-admin-text-dim hover:text-admin-text"
+                }`}
+              >
+                {t(`specialists.wizard.step.${id}`)}
+              </button>
+            ))}
+          </div>
+        </>
+      ) : null}
+      <div className="rounded-xl border border-admin-border/50 bg-admin-bg/30 px-3 py-2.5">
+        <div className="mb-1.5 flex items-center justify-between gap-2 text-xs text-admin-text-dim">
+          <span>{t("specialists.wizard.completenessLabel")}</span>
+          <span className="font-mono font-semibold text-admin-text">{checklist.score}%</span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-admin-border/50">
+          <div
+            className="h-full rounded-full bg-admin-primary transition-all duration-300"
+            style={{ width: `${checklist.score}%` }}
+          />
+        </div>
       </div>
+    </div>
+  );
 
-      {activeTab === "profile" ? (
+  const formBody = (
+    <>
+      {stepChrome}
+
+      {step === "profile" ? (
         <div className="space-y-4">
+          <WizardHintBanner>
+            {t("specialists.wizard.hint.profile")}
+          </WizardHintBanner>
+
           <FormSection
-            title={t("specialists.editor.identity")}
-            description="Photo, name, and public profile copy shown in the app."
-            icon="👤"
+            title={t("specialists.wizard.section.photo")}
+            description={t("specialists.wizard.section.photoDesc")}
+            icon="📷"
+            forceOpen={isPage}
           >
             <AvatarUploadField
               previewUrl={avatarPreviewUrl}
               onFileChange={onAvatarFileChange}
               onClear={clearAvatar}
+              title={t("specialists.wizard.photoTitle")}
+              hint={t("specialists.wizard.photoHint")}
+              uploadLabel={t("specialists.wizard.photoUpload")}
+              resetLabel={t("specialists.wizard.photoReset")}
             />
-            <AdminInput
-              label={t("specialists.editor.fullName")}
-              value={name}
-              onChange={(v) => setName(String(v ?? ""))}
-              placeholder="Dr. Jane Smith"
-              labelClassName={inputLabelClass}
-              inputClassName={inputFieldClass}
-            />
-            <AdminInput
-              label={t("specialists.editor.specialty")}
-              value={specialty}
-              onChange={(v) => setSpecialty(String(v ?? ""))}
-              placeholder="Life coach, therapist…"
-              labelClassName={inputLabelClass}
-              inputClassName={inputFieldClass}
-            />
-            <div>
-              <label className={inputLabelClass}>Bio</label>
+          </FormSection>
+
+          <FormSection
+            title={t("specialists.wizard.section.identity")}
+            description={t("specialists.wizard.section.identityDesc")}
+            icon="👤"
+            forceOpen={isPage}
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <WizardField
+                label={t("specialists.editor.fullName")}
+                required
+                hint={t("specialists.wizard.hint.name")}
+              >
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t("specialists.wizard.ph.name")}
+                  className={inputFieldClass}
+                />
+              </WizardField>
+              <WizardField
+                label={t("specialists.editor.specialty")}
+                hint={t("specialists.wizard.hint.specialty")}
+                optional
+                optionalLabel={t("specialists.wizard.optional")}
+              >
+                <input
+                  value={specialty}
+                  onChange={(e) => setSpecialty(e.target.value)}
+                  placeholder={t("specialists.wizard.ph.specialty")}
+                  className={inputFieldClass}
+                  list="specialty-suggestions"
+                />
+                <datalist id="specialty-suggestions">
+                  {SPECIALTY_SUGGESTIONS.map((s) => (
+                    <option key={s} value={s} />
+                  ))}
+                </datalist>
+              </WizardField>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {SPECIALTY_SUGGESTIONS.filter((s) => s !== specialty).slice(0, 5).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSpecialty(s)}
+                  className="rounded-full border border-admin-border/70 bg-admin-bg/40 px-2.5 py-1 text-[11px] font-medium text-admin-text-dim transition-colors hover:border-admin-primary/40 hover:text-admin-primary"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+
+            <WizardField
+              label={t("specialists.wizard.bio")}
+              hint={t("specialists.wizard.hint.bio")}
+              optional
+              optionalLabel={t("specialists.wizard.optional")}
+            >
               <textarea
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                placeholder="Short professional bio for the specialist card…"
-                className={`${inputFieldClass} min-h-[110px] resize-y`}
+                placeholder={t("specialists.wizard.ph.bio")}
+                className={`${inputFieldClass} min-h-[120px] resize-y`}
                 rows={4}
               />
-            </div>
-            <div>
-              <label className={inputLabelClass}>Tags</label>
+              <p className="mt-1 text-right font-mono text-[10px] text-admin-text-muted">
+                {bio.trim().length}/400
+              </p>
+            </WizardField>
+
+            <WizardField
+              label={t("specialists.wizard.tags")}
+              hint={t("specialists.wizard.hint.tags")}
+              optional
+              optionalLabel={t("specialists.wizard.optional")}
+            >
               <input
                 type="text"
                 value={tagsText}
                 onChange={(e) => setTagsText(e.target.value)}
-                placeholder="anxiety, career, couples"
+                placeholder={t("specialists.wizard.ph.tags")}
                 className={inputFieldClass}
               />
-              <p className="mt-1 text-[11px] text-admin-text-muted">Comma-separated keywords for search.</p>
-            </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {suggestedTagsForSpecialty(specialty || tagsText)
+                  .filter((tag) => {
+                    const current = tagsText
+                      .split(",")
+                      .map((x) => x.trim().toLowerCase())
+                      .filter(Boolean);
+                    return !current.includes(tag.toLowerCase());
+                  })
+                  .map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() =>
+                        setTagsText((prev) =>
+                          prev.trim() ? `${prev.replace(/,\s*$/, "")}, ${tag}` : tag,
+                        )
+                      }
+                      className="rounded-full border border-admin-primary/30 bg-admin-primary/10 px-2.5 py-1 text-[11px] font-semibold text-admin-primary hover:bg-admin-primary/20"
+                    >
+                      + {tag}
+                    </button>
+                  ))}
+              </div>
+            </WizardField>
           </FormSection>
 
           <FormSection
-            title={t("specialists.editor.visibility")}
-            description="Control listing order and whether this specialist appears in the app."
+            title={t("specialists.wizard.section.listing")}
+            description={t("specialists.wizard.section.listingDesc")}
             icon="◎"
-            defaultOpen
+            forceOpen={isPage}
           >
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setIsActive(!isActive)}
-                className={`rounded-xl border px-4 py-2.5 text-xs font-black uppercase tracking-wider transition-all ${
-                  isActive
-                    ? "border-admin-success/40 bg-admin-success/10 text-admin-success"
-                    : "border-admin-error/40 bg-admin-error/10 text-admin-error"
-                }`}
-              >
-                {isActive ? "● Listed in app" : "○ Hidden from app"}
-              </button>
-            </div>
-            <AdminInput
-              label={t("specialists.editor.promotionOrder")}
-              type="number"
-              value={order}
-              onChange={(v) => setOrder(v === "" ? 0 : Number(v))}
-              placeholder="0 = highest priority"
-              labelClassName={inputLabelClass}
-              inputClassName={inputFieldClass}
+            <WizardToggleRow
+              checked={isActive}
+              onChange={setIsActive}
+              title={
+                isActive
+                  ? t("specialists.wizard.listedOn")
+                  : t("specialists.wizard.listedOff")
+              }
+              description={t("specialists.wizard.listedDesc")}
             />
-            <div>
-              <label className={inputLabelClass}>Categories</label>
+            <WizardField
+              label={t("specialists.editor.promotionOrder")}
+              hint={t("specialists.wizard.hint.order")}
+              optional
+              optionalLabel={t("specialists.wizard.optional")}
+            >
+              <input
+                type="number"
+                value={order}
+                onChange={(e) => setOrder(e.target.value === "" ? 0 : Number(e.target.value))}
+                placeholder="0"
+                className={`${inputFieldClass} max-w-[10rem]`}
+              />
+            </WizardField>
+            <WizardField
+              label={t("specialists.wizard.categories")}
+              required
+              hint={t("specialists.wizard.hint.categories")}
+            >
               {categories.length === 0 ? (
-                <p className="text-sm italic text-admin-text-dim">Create a category first.</p>
+                <WizardHintBanner tone="warning">
+                  {t("specialists.wizard.warn.noCategories")}
+                </WizardHintBanner>
               ) : (
                 <ChipToggleGroup
+                  variant="dense"
                   options={categoryOptions}
                   selected={selectedIds}
                   onChange={setSelectedIds}
-                  columns={1}
+                  selectedLabel={t("specialists.wizard.selected")}
+                  clearLabel={t("specialists.wizard.clear")}
                 />
               )}
-            </div>
+            </WizardField>
+            {suggestedCategoryIds.length > 0 &&
+            suggestedCategoryIds.some((id) => !selectedIds.includes(id)) ? (
+              <div className="rounded-xl border border-admin-primary/25 bg-admin-primary/8 px-3 py-2">
+                <p className="mb-2 text-[11px] font-semibold text-admin-text">
+                  {t("specialists.wizard.suggestCategories")}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {suggestedCategoryIds
+                    .filter((id) => !selectedIds.includes(id))
+                    .map((id) => {
+                      const cat = categories.find((c) => c._id === id);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setSelectedIds((prev) => [...prev, id])}
+                          className="rounded-full border border-admin-primary/40 px-2.5 py-1 text-[11px] font-semibold text-admin-primary hover:bg-admin-primary/15"
+                        >
+                          + {cat?.title?.en || id}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            ) : null}
           </FormSection>
-        </div>
-      ) : null}
 
-      {activeTab === "reach" ? (
-        <div className="space-y-4">
           <FormSection
             title={t("specialists.editor.countries")}
-            description="Where this specialist offers services. Users can filter by country in the app."
+            description={t("specialists.wizard.desc.countries")}
             icon="🌍"
+            forceOpen={isPage}
           >
-            <ChipToggleGroup
-              options={countryOptions}
-              selected={selectedCountries}
-              onChange={setSelectedCountries}
-              searchable
-              searchPlaceholder="Search country or code…"
-              emptyLabel="No countries match your search."
-              columns={1}
-              listClassName="max-h-64 overflow-y-auto pr-1 custom-scrollbar"
-            />
+            <WizardField
+              label={t("specialists.wizard.countriesField")}
+              hint={t("specialists.wizard.hint.countriesField")}
+            >
+              <ChipToggleGroup
+                variant="flags"
+                options={countryOptions}
+                selected={selectedCountries}
+                onChange={setSelectedCountries}
+                searchable
+                searchPlaceholder={t("specialists.wizard.ph.searchCountry")}
+                emptyLabel={t("specialists.wizard.emptyCountries")}
+                presets={COUNTRY_PRESETS}
+                selectedLabel={t("specialists.wizard.selected")}
+                clearLabel={t("specialists.wizard.clear")}
+              />
+            </WizardField>
+            {selectedCountries.length === 0 ? (
+              <WizardHintBanner tone="warning">
+                {t("specialists.wizard.warn.noCountries")}
+              </WizardHintBanner>
+            ) : null}
           </FormSection>
 
           <FormSection
             title={t("specialists.editor.languages")}
-            description="Languages the specialist can conduct sessions in."
+            description={t("specialists.wizard.desc.languages")}
             icon="🗣"
+            forceOpen={isPage}
           >
             <ChipToggleGroup
+              variant="dense"
               options={languageOptions}
               selected={selectedLanguages}
               onChange={setSelectedLanguages}
               searchable
-              searchPlaceholder="Search language or code…"
-              emptyLabel="No languages match your search."
-              columns={1}
-              listClassName="max-h-64 overflow-y-auto pr-1 custom-scrollbar"
+              searchPlaceholder={t("specialists.wizard.ph.searchLanguage")}
+              emptyLabel={t("specialists.wizard.emptyLanguages")}
+              presets={LANGUAGE_PRESETS}
+              selectedLabel={t("specialists.wizard.selected")}
+              clearLabel={t("specialists.wizard.clear")}
             />
           </FormSection>
-        </div>
-      ) : null}
 
-      {activeTab === "links" ? (
-        <div className="space-y-4">
           <FormSection
             title={t("specialists.editor.externalLinks")}
-            description="Portfolio and booking URLs opened from the mobile app."
+            description={t("specialists.wizard.desc.links")}
             icon="🔗"
+            forceOpen={isPage}
+            defaultOpen={false}
           >
-            <AdminInput
-              label="Portfolio / website"
-              value={link}
-              onChange={(v) => setLink(String(v ?? ""))}
-              placeholder="https://…"
-              labelClassName={inputLabelClass}
-              inputClassName={inputFieldClass}
-            />
-            <AdminInput
+            <WizardField
+              label={t("specialists.wizard.portfolio")}
+              hint={t("specialists.wizard.hint.portfolio")}
+              optional
+              optionalLabel={t("specialists.wizard.optional")}
+            >
+              <input
+                value={link}
+                onChange={(e) => setLink(e.target.value)}
+                placeholder="https://"
+                className={inputFieldClass}
+              />
+            </WizardField>
+            <WizardField
               label={t("specialists.editor.bookingLink")}
-              value={booking}
-              onChange={(v) => setBooking(String(v ?? ""))}
-              placeholder="https://wa.me/… or Calendly"
-              labelClassName={inputLabelClass}
-              inputClassName={inputFieldClass}
-            />
+              hint={t("specialists.wizard.hint.bookingLink")}
+              optional
+              optionalLabel={t("specialists.wizard.optional")}
+            >
+              <input
+                value={booking}
+                onChange={(e) => setBooking(e.target.value)}
+                placeholder="https://wa.me/… or Calendly"
+                className={inputFieldClass}
+              />
+            </WizardField>
           </FormSection>
         </div>
       ) : null}
 
-      {activeTab === "portal" ? (
+      {step === "service" ? (
         <div className="space-y-4">
+          {!pricedServiceReady ? (
+            <WizardHintBanner tone="warning">{t("specialists.wizard.warn.service")}</WizardHintBanner>
+          ) : (
+            <WizardHintBanner tone="success">
+              {serviceDrafts.filter((d) => d.title.trim() && Number(d.price) > 0).length > 1
+                ? t("specialists.wizard.ok.servicesMulti")
+                : t("specialists.wizard.ok.service")}
+            </WizardHintBanner>
+          )}
+          <FormSection
+            title={t("specialists.editor.services")}
+            description={t("specialists.wizard.desc.services")}
+            icon="💶"
+            forceOpen={isPage}
+          >
+            <div className="space-y-4">
+              {serviceDrafts.map((draft, index) => {
+                const draftPriced =
+                  draft.title.trim().length > 0 &&
+                  draft.price !== "" &&
+                  Number(draft.price) > 0;
+                return (
+                  <div
+                    key={draft.key}
+                    className="rounded-xl border border-admin-border/60 bg-admin-bg/20 p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-black uppercase tracking-widest text-admin-text-dim">
+                        {t("specialists.wizard.serviceN", { n: index + 1 })}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateServiceDraft(draft.key, { featured: !draft.featured })
+                          }
+                          className={`rounded-lg border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide transition-colors ${
+                            draft.featured
+                              ? "border-admin-primary bg-admin-primary/15 text-admin-primary"
+                              : "border-admin-border text-admin-text-dim hover:border-admin-primary/40"
+                          }`}
+                        >
+                          {draft.featured
+                            ? t("specialists.wizard.featuredOn")
+                            : t("specialists.wizard.featuredOff")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeServiceDraft(draft.key)}
+                          className="rounded-lg border border-admin-border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-admin-danger hover:border-admin-danger/50"
+                        >
+                          {t("specialists.wizard.removeService")}
+                        </button>
+                      </div>
+                    </div>
+
+                    <WizardField
+                      label={t("specialists.wizard.serviceTitle")}
+                      required
+                      hint={t("specialists.wizard.hint.serviceTitle")}
+                    >
+                      <input
+                        value={draft.title}
+                        onChange={(e) =>
+                          updateServiceDraft(draft.key, { title: e.target.value })
+                        }
+                        placeholder={t("specialists.wizard.ph.serviceTitle")}
+                        className={inputFieldClass}
+                      />
+                    </WizardField>
+
+                    <WizardField
+                      label={t("specialists.wizard.serviceDescription")}
+                      hint={t("specialists.wizard.hint.serviceDescription")}
+                      optional
+                      optionalLabel={t("specialists.wizard.optional")}
+                    >
+                      <textarea
+                        value={draft.description ?? ""}
+                        onChange={(e) =>
+                          updateServiceDraft(draft.key, { description: e.target.value })
+                        }
+                        rows={2}
+                        placeholder={t("specialists.wizard.ph.serviceDescription")}
+                        className={`${inputFieldClass} resize-y`}
+                      />
+                    </WizardField>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <WizardField
+                        label={t("specialists.wizard.duration")}
+                        hint={t("specialists.wizard.hint.duration")}
+                      >
+                        <div className="flex flex-wrap gap-2">
+                          {[30, 45, 60, 90].map((mins) => (
+                            <button
+                              key={mins}
+                              type="button"
+                              onClick={() =>
+                                updateServiceDraft(draft.key, { duration_minutes: mins })
+                              }
+                              className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                                draft.duration_minutes === mins
+                                  ? "border-admin-primary bg-admin-primary text-admin-bg"
+                                  : "border-admin-border text-admin-text-dim hover:border-admin-primary/40"
+                              }`}
+                            >
+                              {mins}m
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="number"
+                          min={15}
+                          value={draft.duration_minutes}
+                          onChange={(e) =>
+                            updateServiceDraft(draft.key, {
+                              duration_minutes:
+                                e.target.value === "" ? 60 : Number(e.target.value),
+                            })
+                          }
+                          className={`${inputFieldClass} mt-2 max-w-[8rem]`}
+                        />
+                      </WizardField>
+                      <WizardField
+                        label={t("specialists.wizard.price")}
+                        required
+                        hint={t("specialists.wizard.hint.price")}
+                      >
+                        <div className="grid grid-cols-[1fr_7.5rem] gap-2">
+                          <input
+                            type="number"
+                            min={0}
+                            step={0.01}
+                            value={draft.price}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              updateServiceDraft(draft.key, {
+                                price: val === "" ? "" : Number(val),
+                              });
+                            }}
+                            placeholder="80.00"
+                            className={inputFieldClass}
+                          />
+                          <select
+                            value={draft.currency}
+                            onChange={(e) =>
+                              updateServiceDraft(draft.key, { currency: e.target.value })
+                            }
+                            className={inputFieldClass}
+                          >
+                            {CURRENCY_OPTIONS.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </WizardField>
+                    </div>
+
+                    {draftPriced ? (
+                      <div className="rounded-lg border border-admin-border/40 bg-admin-panel/30 px-3 py-2 text-sm text-admin-text">
+                        <span className="text-admin-text-muted">
+                          {t("specialists.wizard.preview")}:{" "}
+                        </span>
+                        <span className="font-semibold">
+                          {draft.title} · {draft.duration_minutes}m ·{" "}
+                          {draft.currency.toUpperCase()} {Number(draft.price).toFixed(2)}
+                          {draft.featured ? ` · ${t("specialists.wizard.featuredOn")}` : ""}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={addServiceDraft}
+                className="w-full rounded-xl border border-dashed border-admin-primary/40 bg-admin-primary/5 px-4 py-3 text-sm font-bold text-admin-primary hover:bg-admin-primary/10"
+              >
+                {t("specialists.wizard.addService")}
+              </button>
+            </div>
+          </FormSection>
+        </div>
+      ) : null}
+
+      {step === "portal" ? (
+        <div className="space-y-4">
+          <WizardHintBanner>{t("specialists.wizard.hint.portal")}</WizardHintBanner>
           <FormSection
             title={t("specialists.editor.portal")}
-            description="Mobile app access for Life Map, client messaging, and specialist dashboard."
+            description={t("specialists.wizard.desc.portal")}
             icon="📱"
+            forceOpen={isPage}
           >
             {specialist?.portal_enabled ? (
-              <div className="rounded-xl border border-admin-success/30 bg-admin-success/10 px-4 py-3 text-sm text-admin-success">
-                Portal enabled — linked user can open <code className="font-mono">/specialist</code> in the app.
-              </div>
+              <WizardHintBanner tone="success">
+                {t("specialists.wizard.portalEnabled")}
+              </WizardHintBanner>
             ) : (
-              <div className="rounded-xl border border-admin-border bg-admin-bg/40 px-4 py-3 text-sm text-admin-text-dim">
-                Enter an existing GzaMe user email below to grant portal access on save.
-              </div>
+              <WizardHintBanner>{t("specialists.wizard.portalInviteHint")}</WizardHintBanner>
             )}
             {specialist?.invite_code ? (
               <p className="text-sm text-admin-text">
-                Invite code:{" "}
+                {t("specialists.wizard.inviteCode")}:{" "}
                 <code className="rounded bg-admin-bg px-2 py-0.5 font-mono text-admin-primary">
                   {specialist.invite_code}
                 </code>
               </p>
             ) : null}
 
-            <div>
-              <label className={inputLabelClass}>KYC status</label>
-              <select
-                value={kycStatus ?? "none"}
-                onChange={(e) => setKycStatus(e.target.value as Specialist["kyc_status"])}
-                className={inputFieldClass}
-              >
-                {KYC_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className={inputLabelClass}>Payout trust tier</label>
-              <select
-                value={trustTier}
-                onChange={(e) => setTrustTier(e.target.value as TrustTierValue)}
-                className={inputFieldClass}
-              >
-                {TRUST_TIER_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-              <p className="mt-1.5 text-[11px] text-admin-text-muted">
-                {TRUST_TIER_OPTIONS.find((o) => o.value === trustTier)?.hint ??
-                  "Controls rolling reserve % and bank payout clearance for new releases."}
-              </p>
-              <p className="mt-1 text-[11px] text-admin-text-dim">
-                Admin override for QA — nightly cron may recalculate tier from booking volume unless you
-                change it again.
-              </p>
-            </div>
-
-            <AdminInput
+            <WizardField
               label={t("specialists.editor.portalEmail")}
-              value={portalEmail}
-              onChange={(v) => setPortalEmail(String(v ?? ""))}
-              placeholder="specialist@email.com"
-              labelClassName={inputLabelClass}
-              inputClassName={inputFieldClass}
-            />
-
-            <AdminInput
-              label={t("specialists.editor.monthlyLimit")}
-              type="number"
-              value={monthlyClientLimit}
-              onChange={(v) => setMonthlyClientLimit(Math.max(1, Number(v) || 1))}
-              labelClassName={inputLabelClass}
-              inputClassName={inputFieldClass}
-            />
-
-            <div>
-              <label className={inputLabelClass}>Suggested Life Map spheres</label>
-              <ChipToggleGroup
-                options={sphereOptions}
-                selected={suggestedSpheres}
-                onChange={setSuggestedSpheres}
-                columns={1}
-              />
-            </div>
-
-            <AmbassadorToggleCard
-              checked={fullClientAccess}
-              onChange={setFullClientAccess}
-              title={t("specialists.editor.fullClientAccessTitle")}
-              description={t("specialists.editor.fullClientAccessDesc")}
-            />
-          </FormSection>
-
-          <FormSection
-            title={t("specialists.editor.ambassador")}
-            description={t("specialists.editor.ambassadorDesc")}
-            icon="🤝"
-          >
-            <div className="rounded-xl border border-admin-border/60 bg-admin-bg/20 px-3 py-2.5 text-xs leading-relaxed text-admin-text-dim">
-              {t("specialists.editor.ambassadorRolesHint")}
-              <span className="mt-1 block text-admin-primary/90">{t("specialists.editor.ambassadorSyncHint")}</span>
-            </div>
-
-            <AmbassadorToggleCard
-              checked={isAmbassador}
-              onChange={setIsAmbassador}
-              title={t("specialists.editor.isAmbassadorTitle")}
-              description={t("specialists.editor.isAmbassadorDesc")}
-            />
-
-            {isAmbassador ? (
-              <>
-                {isAmbassador && specialist?.ambassador_referral_code ? (
-                  <div className="rounded-xl border border-admin-border bg-admin-panel/30 p-3">
-                    <p className={inputLabelClass}>{t("specialists.editor.referralCodeLabel")}</p>
-                    <div className="flex items-center justify-between gap-3">
-                      <code className="text-lg font-bold tracking-widest text-admin-primary">
-                        {specialist.ambassador_referral_code}
-                      </code>
-                      <button
-                        type="button"
-                        className="text-xs font-bold text-admin-primary hover:underline"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(specialist.ambassador_referral_code ?? "");
-                        }}
-                      >
-                        {t("specialists.editor.copy")}
-                      </button>
-                    </div>
-                    <AmbassadorToggleCard
-                      checked={regenerateAmbassadorCode}
-                      onChange={setRegenerateAmbassadorCode}
-                      title={t("specialists.editor.regenerateCodeTitle")}
-                      description={t("specialists.editor.regenerateCodeDesc")}
-                    />
-                  </div>
-                ) : null}
-                <div>
-                  <label className={inputLabelClass}>{t("specialists.editor.ambassadorTerritory")}</label>
-                  <select
-                    value={ambassadorCountryCode}
-                    onChange={(e) => setAmbassadorCountryCode(e.target.value)}
-                    className={inputFieldClass}
-                  >
-                    <option value="">{t("specialists.editor.none")}</option>
-                    {countryOptions.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <label className={inputLabelClass}>{t("specialists.editor.attachedRecruits")}</label>
-                    {ambassadorRecruitIds.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => setAmbassadorRecruitIds([])}
-                        className="text-[11px] font-bold uppercase tracking-wide text-red-400 hover:text-red-300"
-                      >
-                        {t("specialists.editor.clearAllRecruits")}
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="mb-2 text-xs text-admin-text-dim">
-                    {t("specialists.editor.attachedRecruitsDesc")}
-                  </p>
-                  {attachedRecruitNames.length > 0 ? (
-                    <div className="mb-3 flex flex-wrap gap-2">
-                      {ambassadorRecruitIds.map((id) => {
-                        const name = allSpecialists.find((s) => s._id === id)?.name ?? id;
-                        return (
-                          <span
-                            key={id}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-admin-primary/30 bg-admin-primary/10 px-2.5 py-1 text-xs font-semibold text-admin-text"
-                          >
-                            {name}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAmbassadorRecruitIds((prev) => prev.filter((v) => v !== id))
-                              }
-                              className="text-admin-text-dim hover:text-red-400"
-                              aria-label={`Remove ${name}`}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                  <ChipToggleGroup
-                    options={recruitOptions}
-                    selected={ambassadorRecruitIds}
-                    onChange={setAmbassadorRecruitIds}
-                    searchable
-                    searchPlaceholder={t("specialists.editor.searchRecruits")}
-                    emptyLabel={t("specialists.editor.noRecruitOptions")}
-                    columns={1}
-                  />
-                </div>
-              </>
-            ) : (
-              <div className="space-y-3 rounded-xl border border-admin-border/70 bg-admin-panel/20 p-3">
-                <div>
-                  <label className={inputLabelClass}>{t("specialists.editor.referredBy")}</label>
-                  <p className="mb-2 text-xs text-admin-text-dim">
-                    {t("specialists.editor.referredByDesc")}
-                  </p>
-                </div>
-                {referredBySpecialistId ? (
-                  <div className="flex items-center justify-between gap-3 rounded-lg border border-admin-primary/25 bg-admin-primary/10 px-3 py-2.5">
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
-                        {t("specialists.editor.currentReferrer")}
-                      </p>
-                      <p className="truncate text-sm font-semibold text-admin-text">{referredByName}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setReferredBySpecialistId("")}
-                      className="shrink-0 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wide text-red-400 hover:bg-red-500/20"
-                    >
-                      {t("specialists.editor.removeReferrer")}
-                    </button>
-                  </div>
-                ) : (
-                  <p className="text-xs italic text-admin-text-dim">{t("specialists.editor.noReferrer")}</p>
-                )}
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-bold text-admin-text-dim">
-                    {referredBySpecialistId
-                      ? t("specialists.editor.changeReferrer")
-                      : t("specialists.editor.selectReferrer")}
-                  </label>
-                  <select
-                    value={referredBySpecialistId}
-                    onChange={(e) => setReferredBySpecialistId(e.target.value)}
-                    className={inputFieldClass}
-                  >
-                    <option value="">{t("specialists.editor.none")}</option>
-                    {referredByOptions.map((s) => (
-                      <option key={s._id} value={s._id}>
-                        {s.name}
-                        {s.is_ambassador ? "" : ` (${t("specialists.editor.notAmbassador")})`}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {!referredBySpecialistId ? (
-                  <AdminInput
-                    label={t("specialists.editor.referralCode")}
-                    value={applyReferralCode}
-                    onChange={(v) => setApplyReferralCode(String(v ?? "").toUpperCase())}
-                    placeholder="GZ12345678"
-                    labelClassName={inputLabelClass}
-                    inputClassName={inputFieldClass}
-                  />
-                ) : null}
-              </div>
-            )}
-          </FormSection>
-
-          <FormSection
-            title="DAC7 tax identity"
-            description="Legal name and tax ID for yearly DAC7 marketplace reporting."
-            icon="📋"
-          >
-            <AdminInput label={t("specialists.editor.legalName")} value={legalName} onChange={(v) => setLegalName(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
-            <AdminInput label={t("specialists.editor.entityType")} value={entityType} onChange={(v) => setEntityType(String(v ?? ""))} placeholder={t("specialists.editor.entityPlaceholder")} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
-            <AdminInput label={t("specialists.editor.taxId")} value={taxId} onChange={(v) => setTaxId(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
-            <AdminInput label="Tax country (ISO)" value={taxCountry} onChange={(v) => setTaxCountry(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
-            <AdminInput label="Address line 1" value={addressLine1} onChange={(v) => setAddressLine1(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
-            <AdminInput label={t("specialists.editor.city")} value={addressCity} onChange={(v) => setAddressCity(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
-            <AdminInput label={t("specialists.editor.postalCode")} value={addressPostalCode} onChange={(v) => setAddressPostalCode(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
-            <AdminInput label="Address country (ISO)" value={addressCountry} onChange={(v) => setAddressCountry(String(v ?? ""))} labelClassName={inputLabelClass} inputClassName={inputFieldClass} />
-          </FormSection>
-
-          <FormSection
-            title={t("specialists.editor.payoutTitle")}
-            description={t("specialists.editor.payoutDesc")}
-            icon="💸"
-            defaultOpen
-          >
-            <div>
-              <label className={inputLabelClass}>{t("specialists.editor.payoutRail")}</label>
-              <select
-                value={payoutRailOverride}
-                onChange={(e) =>
-                  setPayoutRailOverride(e.target.value as "auto" | "connect" | "platform")
-                }
+              hint={
+                specialist?.portal_enabled
+                  ? t("specialists.wizard.hint.portalEmailReadonly")
+                  : t("specialists.wizard.hint.portalEmail")
+              }
+              required={!specialist?.portal_enabled}
+              optional={Boolean(specialist && !specialist.portal_enabled)}
+              optionalLabel={t("specialists.wizard.optional")}
+            >
+              <input
+                type="email"
+                value={portalEmail}
+                onChange={(e) => setPortalEmail(e.target.value)}
+                placeholder="specialist@email.com"
                 className={inputFieldClass}
-              >
-                <option value="auto">{t("payments.payouts.railAuto")}</option>
-                <option value="connect">{t("payments.payouts.railForceConnect")}</option>
-                <option value="platform">{t("payments.payouts.railForcePlatform")}</option>
-              </select>
-            </div>
-            <div>
-              <label className={inputLabelClass}>{t("payments.payouts.payoutMethod")}</label>
-              <select
-                value={payoutMethod}
-                onChange={(e) =>
-                  setPayoutMethod(
-                    e.target.value as "none" | "bank" | "wise" | "payoneer" | "other",
-                  )
-                }
-                className={inputFieldClass}
-              >
-                <option value="none">{t("payments.payouts.method.none")}</option>
-                <option value="bank">{t("payments.payouts.method.bank")}</option>
-                <option value="wise">{t("payments.payouts.method.wise")}</option>
-                <option value="payoneer">{t("payments.payouts.method.payoneer")}</option>
-                <option value="other">{t("payments.payouts.method.other")}</option>
-              </select>
-            </div>
-            {payoutMethod === "bank" || payoutMethod === "wise" || payoutMethod === "other" ? (
-              <AdminInput
-                label={t("payments.payouts.accountHolder")}
-                value={payoutAccountHolder}
-                onChange={(v) => setPayoutAccountHolder(String(v ?? ""))}
-                labelClassName={inputLabelClass}
-                inputClassName={inputFieldClass}
+                readOnly={Boolean(specialist?.portal_enabled)}
+                disabled={Boolean(specialist?.portal_enabled)}
               />
-            ) : null}
-            {payoutMethod === "bank" ? (
-              <>
-                <AdminInput
-                  label={t("payments.payouts.iban")}
-                  value={payoutIban}
-                  onChange={(v) => setPayoutIban(String(v ?? "").toUpperCase())}
-                  labelClassName={inputLabelClass}
-                  inputClassName={inputFieldClass}
-                />
-                <AdminInput
-                  label={t("payments.payouts.bankName")}
-                  value={payoutBankName}
-                  onChange={(v) => setPayoutBankName(String(v ?? ""))}
-                  labelClassName={inputLabelClass}
-                  inputClassName={inputFieldClass}
-                />
-              </>
-            ) : null}
-            {payoutMethod === "wise" ? (
-              <AdminInput
-                label={t("payments.payouts.wiseEmail")}
-                value={payoutWiseEmail}
-                onChange={(v) => setPayoutWiseEmail(String(v ?? ""))}
-                labelClassName={inputLabelClass}
-                inputClassName={inputFieldClass}
-              />
-            ) : null}
-            {payoutMethod === "payoneer" ? (
-              <AdminInput
-                label={t("payments.payouts.payoneerEmail")}
-                value={payoutPayoneerEmail}
-                onChange={(v) => setPayoutPayoneerEmail(String(v ?? ""))}
-                labelClassName={inputLabelClass}
-                inputClassName={inputFieldClass}
-              />
-            ) : null}
-            {payoutMethod === "other" ? (
-              <AdminInput
-                label={t("payments.payouts.otherNotes")}
-                value={payoutOther}
-                onChange={(v) => setPayoutOther(String(v ?? ""))}
-                labelClassName={inputLabelClass}
-                inputClassName={inputFieldClass}
-              />
-            ) : null}
-          </FormSection>
+            </WizardField>
 
-          <FormSection
-            title={t("specialists.editor.defaultService")}
-            description="Optional — configure a service title, duration, and price for booking and portal."
-            icon="💶"
-            defaultOpen
-          >
-            <AdminInput
-              label="Service title (optional)"
-              value={serviceTitle}
-              onChange={(v) => setServiceTitle(String(v ?? ""))}
-              placeholder="e.g. 60 min consultation"
-              labelClassName={inputLabelClass}
-              inputClassName={inputFieldClass}
-            />
-            <AdminInput
-              label="Duration (minutes)"
-              type="number"
-              value={serviceDuration}
-              onChange={(v) => setServiceDuration(v === "" ? 60 : Number(v))}
-              labelClassName={inputLabelClass}
-              inputClassName={inputFieldClass}
-            />
-            <div>
-              <label className={inputLabelClass}>Price (optional)</label>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_9rem]">
-                <input
-                  type="number"
-                  min={0}
-                  step={0.01}
-                  value={servicePrice}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setServicePrice(val === "" ? "" : Number(val));
-                  }}
-                  placeholder="80.00"
-                  className={inputFieldClass}
-                />
-                <select
-                  value={serviceCurrency}
-                  onChange={(e) => setServiceCurrency(e.target.value)}
-                  className={inputFieldClass}
+            {!specialist?.portal_enabled ? (
+              <>
+                <WizardField
+                  label={t("specialists.wizard.appLanguage")}
+                  hint={t("specialists.wizard.hint.appLanguage")}
                 >
-                  {CURRENCY_OPTIONS.map((c) => (
-                    <option key={c.code} value={c.code}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <p className="mt-1.5 text-[11px] text-admin-text-muted">
-                Enter the full amount (e.g. 80 for €80). Leave blank if no fixed price.
-              </p>
-            </div>
+                  <select
+                    value={appLanguage}
+                    onChange={(e) => setAppLanguage(e.target.value as AppLanguageCode)}
+                    className={inputFieldClass}
+                  >
+                    {APP_LANGUAGE_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </WizardField>
+
+                <WizardToggleRow
+                  checked={sendInviteNow}
+                  onChange={setSendInviteNow}
+                  title={t("specialists.wizard.sendInviteNow")}
+                  description={
+                    sendInviteNow
+                      ? t("specialists.wizard.sendInviteNowOn")
+                      : t("specialists.wizard.sendInviteNowOff")
+                  }
+                />
+              </>
+            ) : null}
+
           </FormSection>
+          {!specialist?.portal_enabled ? (
+            <p className="text-xs text-admin-text-muted">{t("specialists.wizard.skipPortalHint")}</p>
+          ) : null}
         </div>
       ) : null}
+    </>
+  );
+
+  // ── Create: one screen (account + name). Profile opens on edit after save. ──
+  if (isCreate) {
+    const canCreate = Boolean(name.trim() && portalEmail.trim());
+    const createFooter = (
+      <div className={`flex gap-2 ${isPage ? "w-full max-w-xl" : ""}`}>
+        {isPage ? (
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            className="rounded-xl border border-admin-border bg-admin-bg/40 px-4 py-3 text-sm font-bold text-admin-text-dim hover:text-admin-text disabled:opacity-50"
+          >
+            {t("common.cancel")}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          disabled={isSubmitting || !canCreate}
+          onClick={handleSave}
+          className="flex-1 rounded-xl bg-admin-primary py-3 text-sm font-black uppercase tracking-widest text-white transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isSubmitting ? t("drawer.saving") : t("specialists.wizard.createAccount")}
+        </button>
+      </div>
+    );
+
+    const createBody = (
+      <div className="space-y-4">
+        <WizardHintBanner>{t("specialists.wizard.hint.createAccount")}</WizardHintBanner>
+
+        <FormSection
+          title={t("specialists.wizard.section.account")}
+          description={t("specialists.wizard.section.accountDesc")}
+          icon="🔑"
+          forceOpen={isPage}
+        >
+          <WizardField
+            label={t("specialists.editor.portalEmail")}
+            hint={t("specialists.wizard.hint.portalEmail")}
+            required
+          >
+            <input
+              type="email"
+              value={portalEmail}
+              onChange={(e) => setPortalEmail(e.target.value)}
+              placeholder="specialist@email.com"
+              className={inputFieldClass}
+              autoFocus
+            />
+          </WizardField>
+
+          <WizardField
+            label={t("specialists.editor.fullName")}
+            hint={t("specialists.wizard.hint.name")}
+            required
+          >
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t("specialists.wizard.ph.name")}
+              className={inputFieldClass}
+            />
+          </WizardField>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <WizardField
+              label={t("specialists.wizard.appLanguage")}
+              hint={t("specialists.wizard.hint.appLanguage")}
+            >
+              <select
+                value={appLanguage}
+                onChange={(e) => setAppLanguage(e.target.value as AppLanguageCode)}
+                className={inputFieldClass}
+              >
+                {APP_LANGUAGE_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </WizardField>
+            <WizardField
+              label={t("specialists.editor.specialty")}
+              hint={t("specialists.wizard.hint.specialty")}
+              optional
+              optionalLabel={t("specialists.wizard.optional")}
+            >
+              <input
+                value={specialty}
+                onChange={(e) => setSpecialty(e.target.value)}
+                placeholder={t("specialists.wizard.ph.specialty")}
+                className={inputFieldClass}
+                list="specialty-suggestions-create"
+              />
+              <datalist id="specialty-suggestions-create">
+                {SPECIALTY_SUGGESTIONS.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+            </WizardField>
+          </div>
+
+          <WizardToggleRow
+            checked={sendInviteNow}
+            onChange={setSendInviteNow}
+            title={t("specialists.wizard.sendInviteNow")}
+            description={
+              sendInviteNow
+                ? t("specialists.wizard.sendInviteNowOn")
+                : t("specialists.wizard.sendInviteNowOff")
+            }
+          />
+
+          <WizardField
+            label={t("specialists.editor.referralCode")}
+            hint={t("specialists.wizard.hint.referralOnCreate")}
+            optional
+            optionalLabel={t("specialists.wizard.optional")}
+          >
+            <input
+              value={applyReferralCode}
+              onChange={(e) => setApplyReferralCode(e.target.value.toUpperCase())}
+              placeholder="GZ12345678"
+              className={inputFieldClass}
+            />
+          </WizardField>
+        </FormSection>
+
+        <p className="text-xs leading-relaxed text-admin-text-muted">
+          {t("specialists.wizard.createThenProfileHint")}
+        </p>
+      </div>
+    );
+
+    if (isPage) {
+      return (
+        <div className="mx-auto w-full max-w-xl space-y-4">
+          <div className="rounded-2xl border border-admin-border/45 bg-gradient-to-b from-admin-panel/40 to-admin-panel/20 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] sm:p-6">
+            {createBody}
+          </div>
+          <div className="sticky bottom-0 z-10 rounded-xl border border-admin-border/40 bg-admin-bg/92 px-3 py-3 shadow-lg backdrop-blur-md sm:px-4">
+            {createFooter}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <AdminDrawerShell
+        isOpen
+        title={t("specialists.editor.newTitle")}
+        subtitle={t("specialists.wizard.createAccountSubtitle")}
+        onClose={onClose}
+        isSubmitting={isSubmitting}
+        footer={createFooter}
+        panelClassName="max-w-2xl sm:max-w-xl md:max-w-2xl"
+      >
+        {createBody}
+      </AdminDrawerShell>
+    );
+  }
+
+  if (isPage) {
+    return (
+      <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
+          <p className="text-[11px] font-black uppercase tracking-widest text-admin-text-muted">
+            {t("specialists.wizard.stepsLabel")}
+          </p>
+          <nav className="space-y-1 rounded-2xl border border-admin-border/50 bg-admin-panel/40 p-2">
+            {WIZARD_STEPS.map((id, i) => {
+              const active = step === id;
+              const done = i < stepIndex;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setStep(id)}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-colors ${
+                    active
+                      ? "bg-admin-primary text-admin-bg font-semibold"
+                      : done
+                        ? "text-admin-text hover:bg-admin-bg/50"
+                        : "text-admin-text-dim hover:bg-admin-bg/40 hover:text-admin-text"
+                  }`}
+                >
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                      active
+                        ? "bg-admin-bg/20 text-admin-bg"
+                        : done
+                          ? "bg-admin-primary/20 text-admin-primary"
+                          : "bg-admin-bg/60 text-admin-text-muted"
+                    }`}
+                  >
+                    {done && !active ? "✓" : i + 1}
+                  </span>
+                  {t(`specialists.wizard.step.${id}`)}
+                </button>
+              );
+            })}
+          </nav>
+          <div className="rounded-xl border border-admin-border/40 bg-admin-bg/20 px-3 py-2 text-[11px] text-admin-text-muted">
+            {t("specialists.wizard.stepOf", {
+              n: stepIndex + 1,
+              total: WIZARD_STEPS.length,
+            })}
+          </div>
+        </aside>
+
+        <div className="min-w-0 space-y-4">
+          <div className="rounded-2xl border border-admin-border/45 bg-gradient-to-b from-admin-panel/40 to-admin-panel/20 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.03)] sm:p-6">
+            {formBody}
+          </div>
+          <div className="sticky bottom-0 z-10 rounded-xl border border-admin-border/40 bg-admin-bg/92 px-3 py-3 shadow-lg backdrop-blur-md sm:px-4">
+            {footer}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <AdminDrawerShell
+      isOpen
+      title={specialist ? t("specialists.editor.editTitle") : t("specialists.editor.newTitle")}
+      subtitle={
+        specialist
+          ? specialist.name
+          : t("specialists.wizard.stepOf", {
+              n: stepIndex + 1,
+              total: WIZARD_STEPS.length,
+            })
+      }
+      onClose={onClose}
+      isSubmitting={isSubmitting}
+      footer={footer}
+      panelClassName="max-w-2xl sm:max-w-xl md:max-w-2xl"
+    >
+      {formBody}
     </AdminDrawerShell>
   );
 };

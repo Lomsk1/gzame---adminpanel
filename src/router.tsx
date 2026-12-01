@@ -7,6 +7,7 @@ import { requireAdmin } from "./features/auth/auth.utils";
 import { adminOnlyLoader } from "./features/auth/role-access";
 import UsersPage from "./pages/users/users";
 import SignupIpIntelPage from "./pages/users/ip-intel";
+import CountryChangesPage from "./pages/users/country-changes";
 import { dashboardLoader } from "./features/stats/dashboard.loaders";
 import { signupIpIntelLoader } from "./features/users/signup-ip.loaders";
 import AIGeminiPage from "./pages/ai/ai";
@@ -36,7 +37,11 @@ import { chatsRoomsLoader } from "./features/chat/chats.loaders";
 import { GlobalRouteError } from "./components/error/element";
 import { chatActions } from "./features/chat/chat.actions";
 import SpecialistsPage from "./pages/specialists/page";
-import { specialistsPageLoader } from "./features/specialists/specialists.loaders";
+import SpecialistFormPage from "./pages/specialists/form-page";
+import {
+  specialistFormPageLoader,
+  specialistsPageLoader,
+} from "./features/specialists/specialists.loaders";
 import { specialistsPageAction } from "./features/specialists/specialists-page.actions";
 import BookingHealthPage from "./pages/specialists/booking-health";
 import { bookingHealthPageLoader } from "./features/specialists/booking-health.loaders";
@@ -46,6 +51,8 @@ import RiskPage from "./pages/risk/page";
 import LifecyclePage from "./pages/lifecycle/page";
 import AppVersionPage from "./pages/app-version/page";
 import { appVersionPageLoader } from "./features/app-version/app-version.loaders";
+import LegalTermsPage from "./pages/legal/page";
+import { legalTermsPageLoader } from "./features/legal/legal-terms.loaders";
 import SystemChecksPage from "./pages/system-checks/page";
 import JobsPage from "./pages/jobs/page";
 import AnalyticsPage from "./pages/analytics/page";
@@ -64,6 +71,8 @@ import AiMemoryPage from "./pages/ai/memory/page";
 import { aiMemoryLoader } from "./features/ai-memory/ai-memory.loaders";
 import AiOverviewPage from "./pages/ai/overview/page";
 import { aiOverviewLoader } from "./features/ai-overview/ai-overview.loaders";
+import AiExpensesPage from "./pages/ai/expenses/page";
+import { aiExpensesLoader } from "./features/ai-expenses/ai-expenses.loaders";
 import PaymentsPage from "./pages/payments/page";
 import { paymentsPageLoader } from "./features/payments/payments.loaders";
 import ReportsPage from "./pages/reports/page";
@@ -101,12 +110,21 @@ export const router = createBrowserRouter([
         loader: signupIpIntelLoader,
       },
       {
+        path: "users/country-changes",
+        element: <CountryChangesPage />,
+      },
+      {
         path: "ai",
         children: [
           {
             path: "overview",
             element: <AiOverviewPage />,
             loader: adminOnlyLoader(aiOverviewLoader),
+          },
+          {
+            path: "expenses",
+            element: <AiExpensesPage />,
+            loader: adminOnlyLoader(aiExpensesLoader),
           },
           {
             path: "devi-prompt",
@@ -132,6 +150,7 @@ export const router = createBrowserRouter([
           {
             path: "logs",
             element: <AIGeminiLogsPage />,
+            loader: adminOnlyLoader(async () => null),
           },
         ],
       },
@@ -173,12 +192,22 @@ export const router = createBrowserRouter([
         path: "specialists",
         element: <SpecialistsPage />,
         loader: adminOnlyLoader(specialistsPageLoader),
-        action: specialistsPageAction
+        action: specialistsPageAction,
       },
       {
         path: "specialists/booking",
         element: <BookingHealthPage />,
         loader: adminOnlyLoader(bookingHealthPageLoader),
+      },
+      {
+        path: "specialists/new",
+        element: <SpecialistFormPage />,
+        loader: adminOnlyLoader(specialistFormPageLoader),
+      },
+      {
+        path: "specialists/:id/edit",
+        element: <SpecialistFormPage />,
+        loader: adminOnlyLoader(specialistFormPageLoader),
       },
       {
         path: "payments",
@@ -225,6 +254,7 @@ export const router = createBrowserRouter([
       {
         path: "system-checks",
         element: <SystemChecksPage />,
+        loader: adminOnlyLoader(async () => null),
       },
       {
         path: "jobs",
@@ -237,6 +267,11 @@ export const router = createBrowserRouter([
       {
         path: "audit-log",
         element: <AuditLogPage />,
+      },
+      {
+        path: "legal",
+        element: <LegalTermsPage />,
+        loader: adminOnlyLoader(legalTermsPageLoader),
       },
       {
         path: "app-version",

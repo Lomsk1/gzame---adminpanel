@@ -10,6 +10,8 @@ export type ReportListItem = {
   scheduled_at: string;
   dispute_reason?: string;
   dispute_evidence_urls?: string[];
+  dispute_specialist_evidence_urls?: string[];
+  dispute_specialist_note?: string;
   dispute_reported_at?: string;
   dispute_resolved_at?: string;
   dispute_resolution?: string;

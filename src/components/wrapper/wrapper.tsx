@@ -102,7 +102,13 @@ export const AdminConfirmWrapper = ({
 
     return (
         <>
-            <div onClick={() => setIsOpen(true)} className={`w-full h-full ${className}`}>
+            <div
+                onClick={(e) => {
+                    e.stopPropagation();
+                    setIsOpen(true);
+                }}
+                className={`w-full h-full ${className}`}
+            >
                 {children}
             </div>
 

@@ -1,9 +1,17 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { useLoaderData, useFetcher, useRevalidator, Link } from "react-router";
+import {
+  useLoaderData,
+  useFetcher,
+  useRevalidator,
+  Link,
+  useNavigate,
+  useSearchParams,
+} from "react-router";
+import { CalendarClock, Plus, Stethoscope } from "lucide-react";
 import { CategoryEditorDrawer } from "../../components/drawers/category-editor-drawer";
 import { SpecialistDetailDrawer } from "../../components/drawers/specialist-detail-drawer";
-import { SpecialistEditorDrawer, type SpecialistFormData } from "../../components/drawers/specialist-editor-drawer";
 import { ButtonComponent } from "../../components/form/button";
+import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import {
   CategoryRow,
   SpecialistActiveFilters,
@@ -11,18 +19,20 @@ import {
   SpecialistEmptyState,
   SpecialistListItem,
   SpecialistListSkeleton,
-  SpecialistMetricTile,
   SpecialistTableRow,
   SpecialistToolbar,
-  buildSpecialistServices,
   type SpecialistStatusFilter,
   type SpecialistViewMode,
 } from "../../components/specialists";
+import { SpecialistsOverviewPanel } from "../../components/specialists/specialists-overview-panel";
 import { toast } from "sonner";
-import axiosAuth from "../../helper/axios";
-import { axiosMultipartAuth } from "../../helper/axios";
 import type { SpecialistCategory, Specialist } from "../../types/specialist/specialist";
-import type { SpecialistCategoryListResponse, SpecialistListResponse } from "../../types/specialist/specialist";
+import type {
+  SpecialistCategoryListResponse,
+  SpecialistListResponse,
+} from "../../types/specialist/specialist";
+import type { MarketplaceAnalyticsData } from "../../types/specialist/marketplace-analytics";
+import type { MarketplaceSuggestion } from "../../types/specialist/marketplace-analytics";
 import type { SpecialistsPageActionResponse } from "../../features/specialists/specialists-page.actions";
 import {
   AdminCard,
@@ -36,7 +46,7 @@ import {
 } from "../../components/admin";
 import { useAdminT } from "../../store/locale/locale";
 
-type PageTab = "specialists" | "categories";
+type PageTab = "overview" | "directory" | "categories";
 
 const VIEW_MODE_KEY = "gzame-admin-specialists-view";
 
@@ -51,31 +61,62 @@ function readStoredViewMode(): SpecialistViewMode {
   return "table";
 }
 
+function parseTab(raw: string | null): PageTab {
+  if (raw === "directory" || raw === "categories" || raw === "overview") return raw;
+  return "overview";
+}
+
 export default function SpecialistsPage() {
   const { t } = useAdminT();
-  const { categoriesData, specialistsData } = useLoaderData() as {
+  const { categoriesData, specialistsData, analytics } = useLoaderData() as {
     categoriesData: SpecialistCategoryListResponse;
     specialistsData: SpecialistListResponse;
+    analytics: MarketplaceAnalyticsData | null;
   };
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const fetcher = useFetcher<SpecialistsPageActionResponse>();
   const revalidator = useRevalidator();
 
   const categories = categoriesData?.data ?? [];
   const specialists = specialistsData?.data ?? [];
+  const activeTab = parseTab(searchParams.get("tab"));
 
-  const [activeTab, setActiveTab] = useState<PageTab>("specialists");
+  const setActiveTab = useCallback(
+    (tab: PageTab) => {
+      const next = new URLSearchParams(searchParams);
+      if (tab === "overview") next.delete("tab");
+      else next.set("tab", tab);
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
+
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<SpecialistStatusFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [viewMode, setViewMode] = useState<SpecialistViewMode>(readStoredViewMode);
   const [reachFilter, setReachFilter] = useState(false);
+  const [issueFilter, setIssueFilter] = useState<string | null>(null);
 
   const [categoryDrawerOpen, setCategoryDrawerOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<SpecialistCategory | null>(null);
-  const [specialistDrawerOpen, setSpecialistDrawerOpen] = useState(false);
-  const [editingSpecialist, setEditingSpecialist] = useState<Specialist | null>(null);
   const [inspectingSpecialist, setInspectingSpecialist] = useState<Specialist | null>(null);
-  const [isSubmittingSpecialistWithFile, setIsSubmittingSpecialistWithFile] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<Specialist | null>(null);
+
+  const readinessById = useMemo(() => {
+    const map = new Map<string, string[]>();
+    if (analytics?.issueIndex) {
+      for (const [id, issues] of Object.entries(analytics.issueIndex)) {
+        map.set(id, issues);
+      }
+    } else {
+      for (const row of analytics?.leaderboard ?? []) {
+        map.set(row.specialistId, row.issues);
+      }
+    }
+    return map;
+  }, [analytics]);
 
   useEffect(() => {
     localStorage.setItem(VIEW_MODE_KEY, viewMode);
@@ -92,7 +133,7 @@ export default function SpecialistsPage() {
       }
       fetcher.reset();
     }
-  }, [fetcher.state, fetcher.data, revalidator, fetcher]);
+  }, [fetcher.state, fetcher.data, revalidator, fetcher, t]);
 
   const stats = useMemo(() => {
     const total = specialists.length;
@@ -154,17 +195,67 @@ export default function SpecialistsPage() {
       list = list.filter((s) => specialistCategoryIds(s).includes(categoryFilter));
     }
 
+    if (issueFilter === "missing_profile") {
+      list = list.filter((s) => {
+        const noBio = !s.bio?.trim();
+        const noCats = specialistCategoryIds(s).length === 0;
+        const noService = !(s.services ?? []).some(
+          (svc) => typeof svc.price_cents === "number" && svc.price_cents > 0,
+        );
+        return noBio || noCats || noService;
+      });
+    } else if (issueFilter === "no_priced_service") {
+      list = list.filter(
+        (s) =>
+          !(s.services ?? []).some(
+            (svc) => typeof svc.price_cents === "number" && svc.price_cents > 0,
+          ),
+      );
+    } else if (issueFilter) {
+      list = list.filter((s) => (readinessById.get(s._id) ?? []).includes(issueFilter));
+    }
+
     return list;
-  }, [specialists, search, statusFilter, categoryFilter, reachFilter]);
+  }, [
+    specialists,
+    search,
+    statusFilter,
+    categoryFilter,
+    reachFilter,
+    issueFilter,
+    readinessById,
+  ]);
 
   const clearAllFilters = useCallback(() => {
     setSearch("");
     setStatusFilter("all");
     setCategoryFilter("");
     setReachFilter(false);
+    setIssueFilter(null);
   }, []);
 
-  const handleSaveCategory = (payload: { title: { en: string; ka: string; ru?: string; ja?: string } }) => {
+  const applySuggestion = useCallback(
+    (suggestion?: MarketplaceSuggestion) => {
+      setActiveTab("directory");
+      if (!suggestion) return;
+      if (suggestion.code === "missing_profile" || suggestion.code === "no_priced_service") {
+        setIssueFilter(suggestion.code);
+        setStatusFilter("all");
+        return;
+      }
+      if (suggestion.code === "no_stripe") {
+        setStatusFilter("portal");
+        setIssueFilter("no_stripe");
+        return;
+      }
+      setIssueFilter(suggestion.code);
+    },
+    [setActiveTab],
+  );
+
+  const handleSaveCategory = (payload: {
+    title: { en: string; ka: string; ru?: string; ja?: string };
+  }) => {
     fetcher.submit(
       {
         type: "category",
@@ -182,238 +273,83 @@ export default function SpecialistsPage() {
     fetcher.submit({ type: "category", intent: "delete", id }, { method: "post" });
   };
 
-  const handleSaveSpecialist = async (payload: SpecialistFormData) => {
-    const { avatarFile, ...rest } = payload;
-    const services = buildSpecialistServices({
-      serviceTitle: rest.serviceTitle,
-      serviceDuration: rest.serviceDuration,
-      servicePrice: rest.servicePrice,
-      serviceCurrency: rest.serviceCurrency,
-    });
-    const body = {
-      avatar: payload.avatar || undefined,
-      name: rest.name,
-      bio: rest.bio,
-      categories: rest.categoryIds,
-      link: rest.link,
-      booking: rest.booking,
-      order: rest.order ?? 0,
-      tags: rest.tags ?? [],
-      specialty: rest.specialty || undefined,
-      isActive: rest.isActive !== false,
-      suggested_spheres: rest.suggestedSpheres ?? [],
-      full_client_access: rest.fullClientAccess === true,
-      services,
-      monthly_client_limit: Math.max(1, rest.monthlyClientLimit ?? 10),
-      countries: rest.countries ?? [],
-      languages: rest.languages ?? [],
-      is_ambassador: rest.isAmbassador === true,
-      ambassador_country_code: rest.ambassadorCountryCode || undefined,
-      ambassador_recruit_ids: rest.isAmbassador ? (rest.ambassadorRecruitIds ?? []) : undefined,
-      referred_by_specialist_id: !rest.isAmbassador
-        ? rest.referredBySpecialistId?.trim()
-          ? rest.referredBySpecialistId.trim()
-          : null
-        : undefined,
-      apply_referral_code: rest.applyReferralCode || undefined,
-      regenerate_ambassador_code: rest.regenerateAmbassadorCode === true,
-      legal_name: rest.legalName || undefined,
-      entity_type: rest.entityType || undefined,
-      tax_id: rest.taxId || undefined,
-      tax_country: rest.taxCountry || undefined,
-      address_line1: rest.addressLine1 || undefined,
-      address_city: rest.addressCity || undefined,
-      address_postal_code: rest.addressPostalCode || undefined,
-      address_country: rest.addressCountry || undefined,
-      trust_tier: rest.trustTier || undefined,
-      payout_rail_override: rest.payoutRailOverride || "auto",
-      payout_method: rest.payoutMethod || "none",
-      payout_details: {
-        account_holder: rest.payoutAccountHolder || undefined,
-        iban: rest.payoutIban || undefined,
-        bank_name: rest.payoutBankName || undefined,
-        wise_email: rest.payoutWiseEmail || undefined,
-        payoneer_email: rest.payoutPayoneerEmail || undefined,
-        other: rest.payoutOther || undefined,
-        currency: "eur",
-      },
-    };
-
-    setIsSubmittingSpecialistWithFile(true);
-    const isCreate = !editingSpecialist;
-    let createdSpecialistId: string | null = null;
-    try {
-      let specialistId: string | null = editingSpecialist?._id ?? null;
-      if (editingSpecialist) {
-        await axiosAuth.patch(`/api/v1/specialists/${editingSpecialist._id}`, body);
-      } else {
-        const res = await axiosAuth.post<{ data?: { _id?: string }; _id?: string }>(
-          "/api/v1/specialists",
-          body,
-        );
-        const created = res.data?.data ?? res.data;
-        specialistId =
-          created && typeof created === "object" && "_id" in created
-            ? (created as { _id: string })._id
-            : null;
-        createdSpecialistId = specialistId;
-        if (!specialistId) {
-          throw new Error("Specialist was created but no id was returned.");
-        }
-      }
-      if (specialistId && avatarFile) {
-        const uploadForm = new FormData();
-        uploadForm.append("avatar", avatarFile);
-        await axiosMultipartAuth.patch(`/api/v1/specialists/${specialistId}/avatar`, uploadForm);
-      }
-      if (rest.portalEmail && specialistId) {
-        await axiosAuth.post(`/api/v1/specialists/${specialistId}/enable-portal`, {
-          email: rest.portalEmail,
-          suggested_spheres: rest.suggestedSpheres ?? [],
-          services,
-          monthly_client_limit: Math.max(1, rest.monthlyClientLimit ?? 10),
-        });
-      }
-      if (
-        specialistId &&
-        rest.kycStatus &&
-        rest.kycStatus !== (editingSpecialist?.kyc_status ?? "none")
-      ) {
-        await axiosAuth.patch(`/api/v1/specialists/${specialistId}/kyc-status`, {
-          kyc_status: rest.kycStatus,
-        });
-      }
-      toast.success(editingSpecialist ? t("specialists.toast.updated") : t("specialists.toast.created"));
-      revalidator.revalidate();
-      setSpecialistDrawerOpen(false);
-      setEditingSpecialist(null);
-    } catch (err: unknown) {
-      // Roll back a newly created specialist if a later step (avatar/portal/kyc) fails.
-      if (isCreate && createdSpecialistId) {
-        try {
-          await axiosAuth.delete(`/api/v1/specialists/${createdSpecialistId}`);
-        } catch {
-          /* best-effort cleanup */
-        }
-      }
-      const msg =
-        err && typeof err === "object" && "response" in err
-          ? (err as { response?: { data?: { message?: string } } }).response?.data?.message
-          : "Request failed.";
-      toast.error(msg ?? t("specialists.toast.failed"));
-    } finally {
-      setIsSubmittingSpecialistWithFile(false);
-    }
+  const requestDeleteSpecialist = (spec: Specialist) => {
+    setPendingDelete(spec);
   };
 
-  const handleDeleteSpecialist = (id: string) => {
-    fetcher.submit({ type: "specialist", intent: "delete", id }, { method: "post" });
-  };
-
-  const openNewSpecialist = () => {
-    setEditingSpecialist(null);
-    setSpecialistDrawerOpen(true);
+  const confirmDeleteSpecialist = () => {
+    if (!pendingDelete) return;
+    fetcher.submit(
+      { type: "specialist", intent: "delete", id: pendingDelete._id },
+      { method: "post" },
+    );
+    setPendingDelete(null);
   };
 
   const openInspectSpecialist = (spec: Specialist) => {
     setInspectingSpecialist(spec);
   };
 
+  const openInspectById = (id: string) => {
+    const spec = specialists.find((s) => s._id === id);
+    if (spec) setInspectingSpecialist(spec);
+  };
+
   const openEditSpecialist = (spec: Specialist) => {
-    setEditingSpecialist(spec);
-    setSpecialistDrawerOpen(true);
+    navigate(`/specialists/${spec._id}/edit`);
   };
 
   const isSubmitting = fetcher.state !== "idle";
-  const isSubmittingSpecialist = isSubmitting || isSubmittingSpecialistWithFile;
   const isRefreshing = revalidator.state === "loading";
+  const readinessSummary = analytics?.summary?.readiness;
+
+  const hubTabs: Array<{ id: PageTab; label: string; count?: number }> = [
+    { id: "overview", label: t("specialists.tab.overview") },
+    { id: "directory", label: t("specialists.tab.directory"), count: stats.total },
+    { id: "categories", label: t("specialists.tab.categories"), count: stats.categories },
+  ];
 
   return (
     <AdminPageShell className="space-y-6">
       <AdminPageHeader
+        icon={<Stethoscope className="h-5 w-5" />}
         title={t("pages.specialists.title")}
+        description={t("pages.specialists.desc")}
+        badge={
+          readinessSummary && readinessSummary.unhealthy > 0 ? (
+            <span className="mb-2 inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-200">
+              {t("specialists.hub.attentionBadge", { n: readinessSummary.unhealthy })}
+            </span>
+          ) : null
+        }
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
             <Link
               to="/specialists/booking"
-              className="inline-flex items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-medium text-amber-200 transition-colors hover:border-amber-500/50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-100 transition-colors hover:border-amber-400/60 hover:bg-amber-500/15"
             >
+              <CalendarClock className="h-4 w-4 shrink-0" />
               {t("nav.bookingHealth")}
+              {readinessSummary && readinessSummary.unhealthy > 0 ? (
+                <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px]">
+                  {readinessSummary.unhealthy}
+                </span>
+              ) : null}
             </Link>
-            <ButtonComponent
-              variant="oracle"
-              size="sm"
-              onClick={openNewSpecialist}
-              className="min-w-35 flex-1 sm:flex-none"
+            <Link
+              to="/specialists/new"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-admin-primary px-4 py-2.5 text-sm font-bold text-admin-bg shadow-sm transition-all hover:brightness-110"
             >
+              <Plus className="h-4 w-4 shrink-0" strokeWidth={2.5} />
               {t("specialists.newSpecialist")}
-            </ButtonComponent>
+            </Link>
           </div>
         }
       />
 
-      <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3 xl:grid-cols-5 admin-fade-up" style={{ animationDelay: "80ms" }}>
-            <SpecialistMetricTile
-              label={t("specialists.metric.total")}
-              value={stats.total}
-              tone="primary"
-              active={activeTab === "specialists" && statusFilter === "all" && !reachFilter && !categoryFilter}
-              onClick={() => {
-                setActiveTab("specialists");
-                setStatusFilter("all");
-                setReachFilter(false);
-                setCategoryFilter("");
-              }}
-            />
-            <SpecialistMetricTile
-              label={t("specialists.metric.active")}
-              value={stats.active}
-              tone="success"
-              active={statusFilter === "active"}
-              onClick={() => {
-                setActiveTab("specialists");
-                setStatusFilter("active");
-                setReachFilter(false);
-              }}
-            />
-            <SpecialistMetricTile
-              label={t("specialists.metric.portal")}
-              value={stats.portal}
-              tone="accent"
-              active={statusFilter === "portal"}
-              onClick={() => {
-                setActiveTab("specialists");
-                setStatusFilter("portal");
-                setReachFilter(false);
-              }}
-            />
-            <SpecialistMetricTile
-              label={t("specialists.metric.withReach")}
-              value={stats.withCountries}
-              hint={t("specialists.metric.countriesHint")}
-              tone="warning"
-              active={reachFilter}
-              onClick={() => {
-                setActiveTab("specialists");
-                setReachFilter(true);
-                setStatusFilter("all");
-              }}
-            />
-            <SpecialistMetricTile
-              label={t("specialists.metric.categories")}
-              value={stats.categories}
-              tone="primary"
-              active={activeTab === "categories"}
-              onClick={() => setActiveTab("categories")}
-            />
-          </div>
-
-      <div className="space-y-4 sm:space-y-6 admin-fade-up" style={{ animationDelay: "120ms" }}>
+      <div className="space-y-4 sm:space-y-6 admin-fade-up" style={{ animationDelay: "80ms" }}>
         <div className="flex gap-1 rounded-xl border border-admin-border/50 bg-admin-panel/30 p-1">
-          {([
-            { id: "specialists" as const, label: t("specialists.tab.specialists"), count: stats.total },
-            { id: "categories" as const, label: t("specialists.tab.categories"), count: stats.categories },
-          ]).map((tab) => (
+          {hubTabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -425,18 +361,30 @@ export default function SpecialistsPage() {
               }`}
             >
               {tab.label}
-              <span
-                className={`rounded-full px-2 py-0.5 text-[11px] font-mono ${
-                  activeTab === tab.id ? "bg-white/20 text-white" : "bg-admin-bg text-admin-text-muted"
-                }`}
-              >
-                {tab.count}
-              </span>
+              {tab.count != null ? (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-mono ${
+                    activeTab === tab.id
+                      ? "bg-white/20 text-white"
+                      : "bg-admin-bg text-admin-text-muted"
+                  }`}
+                >
+                  {tab.count}
+                </span>
+              ) : null}
             </button>
           ))}
         </div>
 
-        {activeTab === "specialists" ? (
+        {activeTab === "overview" ? (
+          <SpecialistsOverviewPanel
+            analytics={analytics}
+            onOpenSpecialist={openInspectById}
+            onGoDirectory={(opts) => applySuggestion(opts?.suggestion)}
+          />
+        ) : null}
+
+        {activeTab === "directory" ? (
           <AdminCard padding="none" className="overflow-hidden">
             <div className="border-b border-admin-border bg-admin-panel/60 p-4 sm:p-5">
               <SpecialistToolbar
@@ -455,6 +403,8 @@ export default function SpecialistsPage() {
                 resultCount={filteredSpecialists.length}
                 totalCount={specialists.length}
                 onClearFilters={clearAllFilters}
+                reachFilter={reachFilter}
+                onReachFilterChange={setReachFilter}
               />
             </div>
 
@@ -469,14 +419,32 @@ export default function SpecialistsPage() {
                 onClearCategory={() => setCategoryFilter("")}
                 onClearAll={clearAllFilters}
               />
-              {reachFilter ? (
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-admin-warning/30 bg-admin-warning/10 px-2.5 py-1 text-[11px] font-medium text-admin-warning">
-                    {t("specialists.filter.withCountries")}
-                    <button type="button" onClick={() => setReachFilter(false)} aria-label={t("specialists.filter.remove")}>
-                      ×
-                    </button>
-                  </span>
+              {reachFilter || issueFilter ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {reachFilter ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-admin-warning/30 bg-admin-warning/10 px-2.5 py-1 text-[11px] font-medium text-admin-warning">
+                      {t("specialists.filter.withCountries")}
+                      <button
+                        type="button"
+                        onClick={() => setReachFilter(false)}
+                        aria-label={t("specialists.filter.remove")}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ) : null}
+                  {issueFilter ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-admin-error/30 bg-admin-error/10 px-2.5 py-1 text-[11px] font-medium text-admin-error">
+                      {issueFilter}
+                      <button
+                        type="button"
+                        onClick={() => setIssueFilter(null)}
+                        aria-label={t("specialists.filter.remove")}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ) : null}
                 </div>
               ) : null}
 
@@ -484,16 +452,24 @@ export default function SpecialistsPage() {
                 <SpecialistListSkeleton count={viewMode === "grid" ? 4 : 6} />
               ) : filteredSpecialists.length === 0 ? (
                 <SpecialistEmptyState
-                  title={specialists.length === 0 ? t("specialists.empty.noSpecialists") : t("specialists.empty.noMatches")}
+                  title={
+                    specialists.length === 0
+                      ? t("specialists.empty.noSpecialists")
+                      : t("specialists.empty.noMatches")
+                  }
                   description={
                     specialists.length === 0
                       ? t("specialists.empty.noSpecialistsDesc")
                       : t("specialists.empty.noMatchesDesc")
                   }
-                  actionLabel={specialists.length === 0 ? t("specialists.empty.addSpecialist") : t("specialists.empty.clearFilters")}
+                  actionLabel={
+                    specialists.length === 0
+                      ? t("specialists.empty.addSpecialist")
+                      : t("specialists.empty.clearFilters")
+                  }
                   icon={specialists.length === 0 ? "👤" : "🔍"}
                   onAction={() => {
-                    if (specialists.length === 0) openNewSpecialist();
+                    if (specialists.length === 0) navigate("/specialists/new");
                     else clearAllFilters();
                   }}
                 />
@@ -502,7 +478,9 @@ export default function SpecialistsPage() {
                   <AdminTableHead>
                     <tr>
                       <AdminTh>{t("specialists.table.specialist")}</AdminTh>
-                      <AdminTh className="hidden md:table-cell">{t("specialists.table.categories")}</AdminTh>
+                      <AdminTh className="hidden md:table-cell">
+                        {t("specialists.table.categories")}
+                      </AdminTh>
                       <AdminTh className="hidden lg:table-cell">{t("specialists.table.bio")}</AdminTh>
                       <AdminTh className="hidden sm:table-cell">{t("specialists.table.reach")}</AdminTh>
                       <AdminTh>{t("common.status")}</AdminTh>
@@ -514,9 +492,10 @@ export default function SpecialistsPage() {
                       <SpecialistTableRow
                         key={spec._id}
                         specialist={spec}
+                        readinessIssues={readinessById.get(spec._id)}
                         onInspect={() => openInspectSpecialist(spec)}
                         onEdit={() => openEditSpecialist(spec)}
-                        onDelete={() => handleDeleteSpecialist(spec._id)}
+                        onDelete={() => requestDeleteSpecialist(spec)}
                       />
                     ))}
                   </AdminTableBody>
@@ -527,8 +506,10 @@ export default function SpecialistsPage() {
                     <SpecialistListItem
                       key={spec._id}
                       specialist={spec}
+                      readinessIssues={readinessById.get(spec._id)}
+                      onInspect={() => openInspectSpecialist(spec)}
                       onEdit={() => openEditSpecialist(spec)}
-                      onDelete={() => handleDeleteSpecialist(spec._id)}
+                      onDelete={() => requestDeleteSpecialist(spec)}
                     />
                   ))}
                 </div>
@@ -538,15 +519,19 @@ export default function SpecialistsPage() {
                     <SpecialistCard
                       key={spec._id}
                       specialist={spec}
+                      readinessIssues={readinessById.get(spec._id)}
+                      onInspect={() => openInspectSpecialist(spec)}
                       onEdit={() => openEditSpecialist(spec)}
-                      onDelete={() => handleDeleteSpecialist(spec._id)}
+                      onDelete={() => requestDeleteSpecialist(spec)}
                     />
                   ))}
                 </div>
               )}
             </div>
           </AdminCard>
-        ) : (
+        ) : null}
+
+        {activeTab === "categories" ? (
           <AdminSection
             title={t("specialists.categories.title")}
             description={t("specialists.categories.desc")}
@@ -592,7 +577,7 @@ export default function SpecialistsPage() {
               </div>
             )}
           </AdminSection>
-        )}
+        ) : null}
       </div>
 
       {categoryDrawerOpen ? (
@@ -622,19 +607,22 @@ export default function SpecialistsPage() {
         />
       ) : null}
 
-      {specialistDrawerOpen ? (
-        <SpecialistEditorDrawer
-          specialist={editingSpecialist}
-          categories={categories}
-          allSpecialists={specialists}
-          onClose={() => {
-            setSpecialistDrawerOpen(false);
-            setEditingSpecialist(null);
-          }}
-          onSave={handleSaveSpecialist}
-          isSubmitting={isSubmittingSpecialist}
-        />
-      ) : null}
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Delete specialist?"
+        message={
+          pendingDelete
+            ? `Remove ${pendingDelete.name} from the directory and portal. Profile, client notes, and login are deleted. Bookings/payouts stay for accounting; a redacted admin archive is kept (tax/ops — legal obligation & dispute defense).`
+            : undefined
+        }
+        confirmLabel="Delete permanently"
+        variant="danger"
+        loading={isSubmitting}
+        onCancel={() => {
+          if (!isSubmitting) setPendingDelete(null);
+        }}
+        onConfirm={confirmDeleteSpecialist}
+      />
     </AdminPageShell>
   );
 }

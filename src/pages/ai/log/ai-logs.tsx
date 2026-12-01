@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
 import { format, formatDistanceToNow } from "date-fns";
 import { Activity, AlertTriangle, Coins, Cpu, Gauge, Loader2, RefreshCw, ScrollText, Users } from "lucide-react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -25,6 +26,7 @@ const KNOWN_FEATURES = [
   "conversation_summarizer",
   "memory_compaction",
   "embedding",
+  "wiki_rag_test",
 ] as const;
 
 type Totals = {
@@ -96,6 +98,7 @@ export default function AIGeminiLogsPage() {
 
   const [logs, setLogs] = useState<LogPage | null>(null);
   const [logsLoading, setLogsLoading] = useState(true);
+  const [logsError, setLogsError] = useState<string | null>(null);
   const [logPage, setLogPage] = useState(1);
   const [feature, setFeature] = useState("");
   const [failedOnly, setFailedOnly] = useState(false);
@@ -120,17 +123,19 @@ export default function AIGeminiLogsPage() {
 
   const loadLogs = useCallback(async () => {
     setLogsLoading(true);
+    setLogsError(null);
     try {
       const res = await axiosAuth.get<{ data: LogPage }>("/api/v1/stats/ai-usage/logs", {
         params: { page: logPage, limit: 25, feature: feature || undefined, failed: failedOnly ? "1" : undefined },
       });
       setLogs(res.data.data);
-    } catch {
+    } catch (err) {
       setLogs(null);
+      setLogsError(adminErrorMessage(err, t("ops.loadFailed")));
     } finally {
       setLogsLoading(false);
     }
-  }, [logPage, feature, failedOnly]);
+  }, [logPage, feature, failedOnly, t]);
 
   useEffect(() => {
     void loadSummary();
@@ -198,6 +203,12 @@ export default function AIGeminiLogsPage() {
         icon={<ScrollText className="h-5 w-5" />}
         actions={
           <div className="flex items-center gap-2">
+            <Link to="/ai/expenses">
+              <AdminButton size="sm" variant="secondary">
+                <Coins className="mr-1.5 h-3.5 w-3.5" />
+                {t("aiUsage.viewExpenses")}
+              </AdminButton>
+            </Link>
             <div className="flex rounded-lg border border-admin-border bg-admin-panel p-0.5">
               {RANGES.map((r) => (
                 <button
@@ -230,6 +241,9 @@ export default function AIGeminiLogsPage() {
 
       {summaryError ? (
         <AdminCard className="border-admin-error/40 text-sm text-admin-error">{summaryError}</AdminCard>
+      ) : null}
+      {logsError ? (
+        <AdminCard className="border-admin-error/40 text-sm text-admin-error">{logsError}</AdminCard>
       ) : null}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
