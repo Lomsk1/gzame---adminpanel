@@ -75,13 +75,11 @@ interface Props {
   variant?: "drawer" | "page";
 }
 
-const inputLabelClass = "text-sm font-semibold text-admin-text block mb-1.5";
 const inputFieldClass = WIZARD_INPUT_CLASS;
 
 export const SpecialistEditorDrawer = ({
   specialist,
   categories,
-  allSpecialists = [],
   onClose,
   onSave,
   isSubmitting,

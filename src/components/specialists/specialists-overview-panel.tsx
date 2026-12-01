@@ -16,6 +16,7 @@ import { KpiSparkStrip, type KpiItem } from "../charts/kpi-spark-strip";
 import { AdminCard, AdminSection, AdminTable, AdminTableBody, AdminTableHead, AdminTh } from "../admin";
 import { formatPrice } from "./constants";
 import { useAdminT } from "../../store/locale/locale";
+import type { AdminMessages } from "../../i18n/translations";
 import type {
   MarketplaceAnalyticsData,
   MarketplaceSuggestion,
@@ -33,14 +34,14 @@ const SUGGESTION_HINT_KEYS = {
   inactive_with_recent_demand: "specialists.overview.suggestion.inactive_with_recent_demand",
   high_dispute_rate: "specialists.overview.suggestion.high_dispute_rate",
   missing_profile: "specialists.overview.suggestion.missing_profile",
-} as const;
+} as const satisfies Record<string, keyof AdminMessages>;
 
 function suggestionHint(
   code: MarketplaceSuggestion["code"],
-  t: (key: keyof typeof SUGGESTION_HINT_KEYS | string) => string,
+  t: (key: keyof AdminMessages, params?: Record<string, string | number>) => string,
 ) {
-  const key = SUGGESTION_HINT_KEYS[code];
-  return key ? t(key as never) : code;
+  const key = SUGGESTION_HINT_KEYS[code as keyof typeof SUGGESTION_HINT_KEYS];
+  return key ? t(key) : code;
 }
 
 const STATUS_COLORS = ["#1E6B59", "#3B82F6", "#F59E0B", "#EF4444", "#8B5CF6", "#64748B", "#14B8A6"];
@@ -175,8 +176,8 @@ export function SpecialistsOverviewPanel({ analytics, onOpenSpecialist, onGoDire
                     borderRadius: 8,
                     fontSize: 12,
                   }}
-                  formatter={(value: number | string) => [
-                    typeof value === "number" ? eur(value) : value,
+                  formatter={(value) => [
+                    typeof value === "number" ? eur(value) : String(value ?? ""),
                     t("specialists.overview.kpi.gmv"),
                   ]}
                 />
