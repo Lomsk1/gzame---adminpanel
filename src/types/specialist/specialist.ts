@@ -51,6 +51,10 @@ export interface Specialist {
   /** Languages the specialist works in (en, ka, ru, ja). */
   languages?: string[];
   user_id?: string;
+  /** Portal plan state (admin view). provider "admin" = complimentary grant. */
+  specialistSubscriptionStatus?: string;
+  specialistSubscriptionProvider?: "stripe" | "apple" | "google" | "admin" | "none";
+  specialistSubscriptionExpiresAt?: string | null;
   portal_user_email?: string;
   invite_delivery_status?: string | null;
   must_change_password?: boolean;

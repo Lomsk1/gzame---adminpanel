@@ -14,6 +14,7 @@ import { ButtonComponent } from "../form/button";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import ButtonCloseDrawer from "../ui/button-close-drawer";
 import { SpecialistStatusBadge } from "../specialists/specialist-status-badge";
+import { SpecialistSubscriptionPanel } from "../specialists/specialist-subscription-panel";
 import {
   DEFAULT_AVATAR,
   formatPrice,
@@ -417,6 +418,11 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                   </div>
                 </section>
               ) : null}
+
+              <SpecialistSubscriptionPanel
+                specialist={specialist}
+                onChanged={() => revalidator.revalidate()}
+              />
 
               {!linkedUserId ? (
                 <div className="rounded-xl border border-dashed border-admin-border/60 bg-admin-bg/30 p-4 text-center">

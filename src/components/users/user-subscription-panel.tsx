@@ -35,17 +35,21 @@ export function UserSubscriptionPanel({ user, onChanged }: Props) {
   const [action, setAction] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState(30);
+  const [lifetime, setLifetime] = useState(false);
   const [immediately, setImmediately] = useState(false);
 
   const provider = sub.subscriptionProvider ?? "none";
   const isAdminGrant = provider === "admin";
   const paidActive = sub.isSubscribed && ["stripe", "apple", "revenuecat"].includes(provider);
   const expires = sub.subscriptionExpiresAt ? new Date(sub.subscriptionExpiresAt) : null;
+  /** Admin grant with no end date. Server rejects extend on these; it can only be revoked or re-granted. */
+  const isLifetime = isAdminGrant && sub.isSubscribed && !sub.subscriptionExpiresAt;
 
   if (user.role === "specialist") return null;
 
   const open = (next: Action) => {
     setDays(30);
+    setLifetime(false);
     setImmediately(false);
     setAction(next);
   };
@@ -59,7 +63,8 @@ export function UserSubscriptionPanel({ user, onChanged }: Props) {
         {
           action,
           reason,
-          days: action === "grant" || action === "extend" ? days : undefined,
+          lifetime: (action === "grant" || action === "extend") && lifetime ? true : undefined,
+          days: (action === "grant" || action === "extend") && !lifetime ? days : undefined,
           immediately: action === "cancel_stripe" ? immediately : undefined,
         },
       );
@@ -101,7 +106,11 @@ export function UserSubscriptionPanel({ user, onChanged }: Props) {
             </p>
             <p className="truncate font-mono text-[10px] text-admin-text-dim">
               {t(`users.sub.provider.${provider}`)} · {sub.subscriptionStatus ?? "none"}
-              {expires ? ` · ${t("users.sub.until", { date: format(expires, "dd MMM yyyy") })}` : ""}
+              {isLifetime
+                ? ` · ${t("users.sub.lifetime")}`
+                : expires
+                  ? ` · ${t("users.sub.until", { date: format(expires, "dd MMM yyyy") })}`
+                  : ""}
             </p>
           </div>
         </div>
@@ -110,7 +119,7 @@ export function UserSubscriptionPanel({ user, onChanged }: Props) {
           {!paidActive && !isAdminGrant ? (
             <PanelButton icon={<Gift className="h-3.5 w-3.5" />} label={t("users.sub.grant")} onClick={() => open("grant")} />
           ) : null}
-          {isAdminGrant ? (
+          {isAdminGrant && !isLifetime ? (
             <PanelButton icon={<TimerReset className="h-3.5 w-3.5" />} label={t("users.sub.extend")} onClick={() => open("extend")} />
           ) : null}
           {isAdminGrant && sub.isSubscribed ? (
@@ -138,14 +147,17 @@ export function UserSubscriptionPanel({ user, onChanged }: Props) {
           {action === "grant" || action === "extend" ? (
             <div className="space-y-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-admin-text-dim">{t("users.sub.duration")}</span>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-5 gap-2">
                 {DAY_PRESETS.map((d) => (
                   <button
                     key={d}
                     type="button"
-                    onClick={() => setDays(d)}
+                    onClick={() => {
+                      setLifetime(false);
+                      setDays(d);
+                    }}
                     className={`rounded-lg border px-2 py-2 text-xs font-semibold transition-colors ${
-                      days === d
+                      !lifetime && days === d
                         ? "border-admin-accent bg-admin-accent/15 text-admin-accent"
                         : "border-admin-border text-admin-text-dim hover:text-admin-text"
                     }`}
@@ -153,7 +165,19 @@ export function UserSubscriptionPanel({ user, onChanged }: Props) {
                     {t("users.sub.days", { count: d })}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={() => setLifetime(true)}
+                  className={`rounded-lg border px-2 py-2 text-xs font-semibold transition-colors ${
+                    lifetime
+                      ? "border-admin-accent bg-admin-accent/15 text-admin-accent"
+                      : "border-admin-border text-admin-text-dim hover:text-admin-text"
+                  }`}
+                >
+                  {t("users.sub.lifetime")}
+                </button>
               </div>
+              {lifetime ? <p className="text-[11px] leading-snug text-admin-text-dim">{t("users.sub.lifetimeHint")}</p> : null}
             </div>
           ) : null}
           {action === "cancel_stripe" ? (

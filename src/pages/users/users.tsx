@@ -1,4 +1,4 @@
-import { useState, Suspense, useEffect, useMemo, type ReactNode, type Dispatch, type SetStateAction } from "react";
+import { useState, Suspense, useEffect, useMemo, useRef, type ReactNode, type Dispatch, type SetStateAction } from "react";
 import { Ban, Download, ShieldOff, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useLoaderData, Await, Form, useSubmit, useNavigation, useLocation, useNavigate } from "react-router";
@@ -56,6 +56,7 @@ const PSYCHOTYPES = ["STALKER", "WARRIOR", "SHAMAN", "ARCHITECT", "SPARK", "ANOM
 function FilterSelect({ name, value, label, children }: { name: string; value: string; label: string; children: ReactNode }) {
     return (
         <select
+            key={`${name}:${value}`}
             name={name}
             defaultValue={value}
             aria-label={label}
@@ -99,6 +100,14 @@ export default function UsersPage() {
     const [bulkBusy, setBulkBusy] = useState(false);
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [visibleRows, setVisibleRows] = useState<UsersDataType["data"]>([]);
+    const [emailInput, setEmailInput] = useState(initialEmail);
+    const searchInputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (document.activeElement !== searchInputRef.current) {
+            setEmailInput(initialEmail);
+        }
+    }, [initialEmail]);
     const staffRole = useStaffRole();
     const location = useLocation();
     const navigate = useNavigate();
@@ -521,7 +530,6 @@ export default function UsersPage() {
                             ))}
                         </div>
                         <Form
-                            key={location.search}
                             method="get"
                             onChange={(e) => debouncedSubmit(e.currentTarget)}
                             className="flex flex-wrap items-center gap-2 border-b border-admin-border/60 px-4 py-3"
@@ -537,9 +545,11 @@ export default function UsersPage() {
                             ) : null}
                             <div className="relative">
                                 <input
+                                    ref={searchInputRef}
                                     type="search"
                                     name="email"
-                                    defaultValue={initialEmail}
+                                    value={emailInput}
+                                    onChange={(e) => setEmailInput(e.target.value)}
                                     className="w-64 rounded-lg border border-admin-border bg-admin-elevated px-3 py-2 text-[11px] text-admin-text outline-none transition-colors placeholder:text-admin-text-muted focus:border-admin-primary focus:ring-2 focus:ring-admin-primary/20"
                                     placeholder={t("pages.users.searchPlaceholder")}
                                 />
