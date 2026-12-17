@@ -32,6 +32,10 @@ export async function saveSpecialistRecord(opts: {
     services,
     countries: rest.countries ?? [],
     languages: rest.languages ?? [],
+    full_client_access: rest.fullClientAccess === true,
+    ...(rest.monthlyClientLimit === "" || rest.monthlyClientLimit == null
+      ? {}
+      : { monthly_client_limit: rest.monthlyClientLimit }),
   };
 
   const isCreate = !editing;

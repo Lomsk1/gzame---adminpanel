@@ -98,7 +98,7 @@ export function SpecialistToolbar({
             type="search"
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search name, specialty, country, tag…"
+            placeholder="Search name, email, specialty, invite, referral…"
             className="w-full rounded-xl border border-admin-border bg-admin-bg/70 py-2.5 pl-10 pr-4 text-sm text-admin-text outline-none transition-all placeholder:text-admin-text-muted focus:border-admin-primary focus:ring-2 focus:ring-admin-primary/15"
           />
         </div>

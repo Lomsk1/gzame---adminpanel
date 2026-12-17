@@ -26,6 +26,7 @@ import {
 } from "../../components/specialists";
 import { SpecialistsOverviewPanel } from "../../components/specialists/specialists-overview-panel";
 import { toast } from "sonner";
+import axiosAuth from "../../helper/axios";
 import type { SpecialistCategory, Specialist } from "../../types/specialist/specialist";
 import type {
   SpecialistCategoryListResponse,
@@ -178,6 +179,9 @@ export default function SpecialistsPage() {
           ...(s.tags ?? []),
           ...(s.countries ?? []),
           ...(s.languages ?? []),
+          s.portal_user_email,
+          s.invite_code,
+          s.referral_code,
         ]
           .filter(Boolean)
           .join(" ")
@@ -200,17 +204,38 @@ export default function SpecialistsPage() {
         const noBio = !s.bio?.trim();
         const noCats = specialistCategoryIds(s).length === 0;
         const noService = !(s.services ?? []).some(
-          (svc) => typeof svc.price_cents === "number" && svc.price_cents > 0,
+          (svc) => Boolean(svc.title?.trim()) && typeof svc.duration_minutes === "number" && svc.duration_minutes > 0,
         );
         return noBio || noCats || noService;
       });
-    } else if (issueFilter === "no_priced_service") {
+    } else if (issueFilter === "no_priced_service" || issueFilter === "no_timed_service") {
       list = list.filter(
         (s) =>
           !(s.services ?? []).some(
-            (svc) => typeof svc.price_cents === "number" && svc.price_cents > 0,
+            (svc) => Boolean(svc.title?.trim()) && typeof svc.duration_minutes === "number" && svc.duration_minutes > 0,
           ),
       );
+    } else if (issueFilter === "invite_failed") {
+      list = list.filter((s) => s.invite_delivery_status === "failed");
+    } else if (issueFilter === "invite_deferred") {
+      list = list.filter((s) => s.invite_delivery_status === "deferred");
+    } else if (issueFilter === "must_change_password") {
+      list = list.filter((s) => s.must_change_password);
+    } else if (issueFilter === "trial_not_started") {
+      list = list.filter((s) => s.portal_enabled && !s.trialStartedAt);
+    } else if (issueFilter === "trial_ending") {
+      const now = Date.now();
+      const week = 7 * 86400000;
+      list = list.filter((s) => {
+        if (!s.trialEndsAt) return false;
+        const end = new Date(s.trialEndsAt).getTime();
+        return s.specialistSubscriptionStatus === "trialing" && end >= now && end - now <= week;
+      });
+    } else if (issueFilter === "trial_expired") {
+      list = list.filter((s) => (readinessById.get(s._id) ?? []).includes("trial_expired"));
+    } else if (issueFilter?.startsWith("saas:")) {
+      const status = issueFilter.slice(5);
+      list = list.filter((s) => (s.specialistSubscriptionStatus ?? "none") === status);
     } else if (issueFilter) {
       list = list.filter((s) => (readinessById.get(s._id) ?? []).includes(issueFilter));
     }
@@ -288,11 +313,22 @@ export default function SpecialistsPage() {
 
   const openInspectSpecialist = (spec: Specialist) => {
     setInspectingSpecialist(spec);
+    void axiosAuth
+      .get<{ data?: Specialist } | Specialist>(`/api/v1/specialists/${spec._id}`)
+      .then((res) => {
+        const raw = res.data;
+        const detail =
+          raw && typeof raw === "object" && "data" in raw && raw.data
+            ? raw.data
+            : (raw as Specialist);
+        if (detail?._id) setInspectingSpecialist(detail);
+      })
+      .catch(() => undefined);
   };
 
   const openInspectById = (id: string) => {
     const spec = specialists.find((s) => s._id === id);
-    if (spec) setInspectingSpecialist(spec);
+    if (spec) openInspectSpecialist(spec);
   };
 
   const openEditSpecialist = (spec: Specialist) => {
@@ -419,6 +455,35 @@ export default function SpecialistsPage() {
                 onClearCategory={() => setCategoryFilter("")}
                 onClearAll={clearAllFilters}
               />
+              <div className="flex flex-wrap gap-2">
+                {[
+                  ["invite_failed", "specialists.filter.inviteFailed"],
+                  ["invite_deferred", "specialists.filter.inviteDeferred"],
+                  ["must_change_password", "specialists.filter.mustChangePassword"],
+                  ["trial_not_started", "specialists.filter.trialNotStarted"],
+                  ["trial_ending", "specialists.filter.trialEnding"],
+                  ["trial_expired", "specialists.filter.trialExpired"],
+                  ["saas:trialing", "specialists.filter.saasTrialing"],
+                  ["saas:active", "specialists.filter.saasActive"],
+                  ["saas:past_due", "specialists.filter.saasPastDue"],
+                  ["saas:cancelled", "specialists.filter.saasCancelled"],
+                  ["saas:expired", "specialists.filter.saasExpired"],
+                  ["saas:none", "specialists.filter.saasNone"],
+                ].map(([code, label]) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => setIssueFilter(issueFilter === code ? null : code)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                      issueFilter === code
+                        ? "border-admin-primary bg-admin-primary/15 text-admin-primary"
+                        : "border-admin-border text-admin-text-dim"
+                    }`}
+                  >
+                    {label.includes(".") ? t(label as "specialists.filter.inviteFailed") : label}
+                  </button>
+                ))}
+              </div>
               {reachFilter || issueFilter ? (
                 <div className="flex flex-wrap items-center gap-2">
                   {reachFilter ? (

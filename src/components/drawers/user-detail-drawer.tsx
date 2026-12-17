@@ -511,7 +511,17 @@ export const UserDetailDrawer = ({ user, onClose, embedded = false, onFilterByIp
                             <div className="flex justify-between text-[10px] font-mono">
                                 <span className="text-admin-text-dim">{t("users.dossier.subStatus")}:</span>
                                 <span className={`font-bold ${user.isSubscribed ? 'text-admin-accent' : 'text-admin-text-dim'}`}>
-                                    {user.isSubscribed ? t("users.dossier.activeSubscriber") : t("users.dossier.freeTier")}
+                                    {user.isSubscribed
+                                        ? t("users.dossier.activeSubscriber")
+                                        : user.app_trial_ends_at && new Date(user.app_trial_ends_at).getTime() > Date.now()
+                                          ? t("users.dossier.trial")
+                                          : t("users.dossier.freeTier")}
+                                    {user.app_trial_ends_at
+                                        ? ` · ${t("users.dossier.trialUntil", { date: new Date(user.app_trial_ends_at).toLocaleDateString() })}`
+                                        : ""}
+                                    {user.subscriptionExpiresAt
+                                        ? ` · ${t("users.dossier.planExpiry", { date: new Date(user.subscriptionExpiresAt).toLocaleDateString() })}`
+                                        : ""}
                                 </span>
                             </div>
                             <div className="flex justify-between text-[10px] font-mono">

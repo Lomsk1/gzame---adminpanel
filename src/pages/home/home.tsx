@@ -129,6 +129,13 @@ export default function HomePage() {
                 accent: "#2B6CB0",
               },
               {
+                key: "trial",
+                label: t("home.kpi.trial"),
+                value: (snap?.trialUsers ?? 0).toLocaleString(),
+                hint: t("home.kpi.trialHint", { n: snap?.trialExpiredUnpaid ?? 0 }),
+                accent: "#1E6B59",
+              },
+              {
                 key: "dau",
                 label: t("home.kpi.dau"),
                 value: (snap?.dau ?? 0).toLocaleString(),
@@ -197,8 +204,10 @@ export default function HomePage() {
                         free: t("pages.users.filter.free"),
                         stripe: t("users.sub.provider.stripe"),
                         apple: t("users.sub.provider.apple"),
+                        google: t("users.sub.provider.google"),
                         revenuecat: t("users.sub.provider.revenuecat"),
                         admin: t("users.sub.provider.admin"),
+                        trial: t("users.sub.provider.trial"),
                         unknown: t("common.unknown"),
                       }}
                     />

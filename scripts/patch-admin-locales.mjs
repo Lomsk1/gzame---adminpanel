@@ -1,0 +1,160 @@
+import fs from "node:fs";
+import path from "node:path";
+
+const dir = path.resolve("src/i18n/locales");
+
+const en = {
+  "marketplace.pause.banner":
+    "Marketplace payments are paused. Session money is handled offline. This panel now tracks memberships, specialist portal plans, and scheduled sessions.",
+  "marketplace.pause.parked":
+    "Legacy marketplace payout, KYC, and escrow tools stay here until payments are re-enabled. They are not part of current ops.",
+  "nav.groups.marketplace": "Subscriptions & ops",
+  "nav.payments": "Subscriptions & sessions",
+  "pages.payments.title": "Subscriptions & sessions",
+  "pages.specialists.desc": "Portal roster, trial and plan status, booking readiness, and session activity.",
+  "pages.bookingHealth.desc": "Check timezone, weekly hours, open slots, password gate, and portal plan status. Fix issues that hide times in the app.",
+  "pages.reports.subtitle": "Review session reports and message clients. Refund and payout actions stay parked while marketplace payments are paused.",
+  "ops.subtitle": "Invites, password gates, portal plan expiry, stuck scheduled sessions, and failed subscription webhooks.",
+  "payments.ambassadors.desc": "Specialist recruit codes and subscription referral rewards. Leftover booking-commission transfers stay parked while marketplace payments are paused.",
+  "bookingHealth.tableTitle": "Session readiness",
+  "bookingHealth.issue.no_timed_service": "No timed session type",
+  "bookingHealth.issue.payments_paused": "Marketplace paused",
+  "bookingHealth.issue.must_change_password": "Must change password",
+  "bookingHealth.issue.trial_expired": "Trial expired",
+  "bookingHealth.issue.subscription_inactive": "Portal plan inactive",
+  "bookingHealth.col.stripe": "Stripe",
+  "bookingHealth.col.plan": "Plan",
+  "payments.status.scheduled": "scheduled",
+  "payments.tab.subscriptions": "Memberships",
+  "payments.stats.subscribedUsers": "Client members",
+  "payments.stats.trialUsers": "In trial",
+  "payments.stats.graceUsers": "Grace / retry",
+  "payments.stats.specialistSaas": "Specialist plans",
+  "payments.subscriptions.clients": "Client memberships",
+  "payments.subscriptions.specialists": "Specialist portal plans",
+  "payments.referrals.title": "Referral recruits",
+  "payments.referrals.recruits": "Referred specialists",
+  "users.sub.provider.google": "Google",
+  "users.sub.provider.trial": "In trial",
+  "pages.users.filter.trial": "In trial",
+  "pages.users.filter.trialExpired": "Trial expired",
+  "pages.users.filter.grace": "Grace period",
+  "pages.users.filter.billingRetry": "Billing retry",
+  "pages.users.filter.expiring": "Expiring in 7 days",
+  "pages.users.subscribers": "Members",
+  "pages.users.trialUsers": "In trial",
+  "pages.users.trialExpired": "Trial expired",
+  "pages.users.graceUsers": "Grace / retry",
+  "users.dossier.trial": "App trial",
+  "users.dossier.trialUntil": "Trial until {{date}}",
+  "users.dossier.planExpiry": "Plan until {{date}}",
+  "users.aiQuota.trialEnds": "Trial ends {{date}}",
+  "funnel.inTrial": "In trial",
+  "funnel.subscribed": "Subscribed",
+  "broadcast.campaign.sub.trial": "In trial",
+  "broadcast.campaign.sub.trial_expired": "Trial expired",
+  "home.kpi.trial": "In trial",
+  "home.kpi.trialHint": "{{n}} trials expired unpaid",
+  "specialists.overview.kpi.trialActive": "Trials active",
+  "specialists.overview.kpi.saasActive": "Paid portal plans",
+  "specialists.overview.kpi.trialExpiring": "Trials ending in 7 days",
+  "specialists.overview.kpi.passwordGate": "Password gate",
+  "specialists.overview.kpi.noSlots": "No open slots",
+  "specialists.overview.suggestion.no_timed_service": "Add a timed session type so clients can book.",
+  "specialists.overview.suggestion.must_change_password": "These specialists still need to change the temporary password.",
+  "specialists.overview.suggestion.trial_expired": "Portal trial expired. Grant a plan or wait for checkout.",
+  "specialists.overview.suggestion.subscription_inactive": "No active portal plan. Grant a complimentary plan if needed.",
+  "specialists.roster.email": "Portal email",
+  "specialists.roster.invite": "Invite",
+  "specialists.roster.passwordGate": "Password gate",
+  "specialists.roster.trial": "Trial",
+  "specialists.roster.plan": "Plan",
+  "specialists.filter.inviteFailed": "Invite failed",
+  "specialists.filter.inviteDeferred": "Invite deferred",
+  "specialists.filter.mustChangePassword": "Must change password",
+  "specialists.filter.trialNotStarted": "Trial not started",
+  "specialists.filter.trialEnding": "Trial ending soon",
+  "specialists.filter.trialExpired": "Trial expired / grace",
+  "specialists.subscription.trialActive": "Trial active",
+  "specialists.subscription.trialUntil": "Trial until {{date}}",
+  "specialists.subscription.grace": "Access continues in grace until the lock.",
+  "specialists.subscription.untilDate": "Until date",
+  "specialists.account.portalPrincipal": "Portal login",
+  "specialists.account.accessAllowed": "Portal access allowed",
+  "specialists.account.accessBlocked": "Portal access blocked",
+  "specialists.detail.sessionsByStatus": "Sessions by status",
+  "specialists.detail.openBookings": "Open sessions",
+  "specialists.editor.capacity": "Client capacity",
+  "specialists.editor.fullClientAccess": "Full client access",
+  "specialists.editor.monthlyClientLimit": "Monthly client limit",
+  "specialists.wizard.warn.serviceTimed": "Add at least one session type with a duration so clients can book.",
+  "specialists.wizard.ok.serviceTimed": "Timed session type is ready for scheduling.",
+  "ops.section.invites": "Failed invites",
+  "ops.section.invitesHint": "Portal invites that failed or were deferred",
+  "ops.section.passwordGate": "Password gate",
+  "ops.section.passwordGateHint": "Specialists who still must change the temporary password",
+  "ops.section.saasExpiry": "Portal plan expiry",
+  "ops.section.saasExpiryHint": "Trials ending soon, grace, past due, or inactive plans",
+  "ops.section.stuckScheduled": "Stuck sessions",
+  "ops.section.stuckScheduledHint": "Scheduled sessions whose start time has already passed",
+  "ops.legacyParked": "Legacy marketplace queues",
+  "specialists.filter.saasTrialing": "Trialing",
+  "specialists.filter.saasActive": "SaaS active",
+  "specialists.filter.saasPastDue": "Past due",
+  "specialists.filter.saasCancelled": "Cancelled",
+  "specialists.filter.saasExpired": "Expired",
+  "specialists.filter.saasNone": "No plan",
+  "pages.users.view.trial": "In trial",
+  "pages.users.view.trialExpired": "Trial expired",
+  "pages.users.view.grace": "Grace / retry",
+  "pages.users.view.expiring": "Expiring in 7 days",
+  "home.pulse.subtitle": "Subscription revenue snapshot and quick links.",
+  "analytics.kpi.clientSubscriptions": "Client memberships",
+  "analytics.kpi.specialistSubscriptions": "Specialist SaaS",
+  "analytics.kpi.marketplacePaused": "Marketplace GMV (paused)",
+  "analytics.subtitle": "Client membership and specialist portal subscription revenue. Store IAP cash is not in Stripe invoice totals. Marketplace GMV is paused.",
+  "analytics.kpi.netRevenueHint": "Subscription invoices. Marketplace take is excluded while payments are paused.",
+};
+
+const ru = {
+  ...en,
+  "marketplace.pause.banner":
+    "Платежи маркетплейса на паузе. Деньги за сессии идут офлайн. Эта панель следит за подписками, планами специалистов и запланированными сессиями.",
+  "marketplace.pause.parked":
+    "Старые инструменты выплат, KYC и эскроу остаются здесь до повторного включения платежей.",
+  "nav.groups.marketplace": "Подписки и операции",
+  "nav.payments": "Подписки и сессии",
+  "pages.payments.title": "Подписки и сессии",
+  "pages.specialists.desc": "Реестр портала, пробный период, готовность к записи и активность сессий.",
+  "pages.bookingHealth.desc": "Проверьте часовой пояс, часы, слоты, смену пароля и статус плана портала.",
+  "users.sub.provider.google": "Google",
+  "pages.users.filter.trial": "В пробном периоде",
+  "pages.users.filter.trialExpired": "Пробный период истёк",
+  "funnel.inTrial": "В пробном периоде",
+  "funnel.subscribed": "Подписка",
+};
+
+const ka = {
+  ...en,
+  "marketplace.pause.banner":
+    "მარკეტფლეისის გადახდები შეჩერებულია. სესიის ფული ოფლაინ რჩება. ეს პანელი აკონტროლებს წევრობას, სპეციალისტის გეგმებს და დაგეგმილ სესიებს.",
+  "nav.groups.marketplace": "გამოწერები და ოპერაციები",
+  "nav.payments": "გამოწერები და სესიები",
+  "pages.payments.title": "გამოწერები და სესიები",
+  "users.sub.provider.google": "Google",
+  "funnel.inTrial": "საცდელ პერიოდში",
+  "funnel.subscribed": "გამოწერილი",
+};
+
+function patch(file, extra) {
+  const full = path.join(dir, file);
+  const json = JSON.parse(fs.readFileSync(full, "utf8"));
+  Object.assign(json, extra);
+  const sorted = Object.fromEntries(Object.keys(json).sort().map((k) => [k, json[k]]));
+  fs.writeFileSync(full, `${JSON.stringify(sorted, null, 2)}\n`);
+}
+
+patch("en.json", en);
+patch("ru.json", ru);
+patch("ka.json", ka);
+console.log("patched locales");

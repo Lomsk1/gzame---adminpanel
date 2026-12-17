@@ -3,10 +3,15 @@ export type BookingHealthIssue =
   | "portal_off"
   | "no_stripe"
   | "no_priced_service"
+  | "no_timed_service"
   | "no_weekly_hours"
   | "bad_timezone"
   | "no_open_slots"
-  | "slot_error";
+  | "slot_error"
+  | "payments_paused"
+  | "must_change_password"
+  | "trial_expired"
+  | "subscription_inactive";
 
 export type BookingHealthWeekly = {
   day: number;
@@ -43,6 +48,11 @@ export type BookingHealthRow = {
   slot_error: string | null;
   issues: BookingHealthIssue[];
   healthy: boolean;
+  must_change_password?: boolean;
+  invite_delivery_status?: string | null;
+  trialStartedAt?: string | null;
+  trialEndsAt?: string | null;
+  specialistSubscriptionStatus?: string;
 };
 
 export type BookingHealthResponse = {
@@ -55,7 +65,14 @@ export type BookingHealthResponse = {
       badTimezone: number;
       noSlots: number;
       noStripe: number;
+      trialActive?: number;
+      saasActive?: number;
+      trialExpiring7d?: number;
+      inviteFailed?: number;
+      passwordGate?: number;
+      marketplace_payments_enabled?: boolean;
     };
+    marketplace_payments_enabled?: boolean;
     specialists: BookingHealthRow[];
   };
 };

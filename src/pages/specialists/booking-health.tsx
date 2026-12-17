@@ -28,16 +28,23 @@ import { SpecialistAvailabilityEditor } from "../../components/specialists/speci
 import { useAdminT } from "../../store/locale/locale";
 import type { BookingHealthRow } from "../../types/specialist/booking-health";
 import type { bookingHealthPageLoader } from "../../features/specialists/booking-health.loaders";
+import { hasBlockingReadinessIssues } from "../../lib/readiness";
+import { useProductFlags } from "../../store/product/productFlags";
 
 const ISSUE_KEYS = [
   "inactive",
   "portal_off",
   "no_stripe",
   "no_priced_service",
+  "no_timed_service",
   "no_weekly_hours",
   "bad_timezone",
   "no_open_slots",
   "slot_error",
+  "payments_paused",
+  "must_change_password",
+  "trial_expired",
+  "subscription_inactive",
 ] as const;
 
 function issueLabel(
@@ -56,14 +63,13 @@ export default function BookingHealthPage() {
   const [filter, setFilter] = useState<"all" | "issues" | "portal">("issues");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editing, setEditing] = useState<BookingHealthRow | null>(null);
+  const marketplaceOn = useProductFlags((s) => s.marketplacePaymentsEnabled);
 
   const rows = useMemo(() => {
     let list = data.specialists;
     if (filter === "portal") list = list.filter((r) => r.portal_enabled);
     if (filter === "issues") {
-      list = list.filter((r) =>
-        r.issues.some((i) => i !== "portal_off" && i !== "inactive"),
-      );
+      list = list.filter((r) => hasBlockingReadinessIssues(r.issues));
     }
     return list;
   }, [data.specialists, filter]);
@@ -181,7 +187,7 @@ export default function BookingHealthPage() {
                 <AdminTh>{t("bookingHealth.col.timezone")}</AdminTh>
                 <AdminTh>{t("bookingHealth.col.hours")}</AdminTh>
                 <AdminTh>{t("bookingHealth.col.slots")}</AdminTh>
-                <AdminTh>{t("bookingHealth.col.stripe")}</AdminTh>
+                {marketplaceOn ? <AdminTh>{t("bookingHealth.col.stripe")}</AdminTh> : <AdminTh>{t("bookingHealth.col.plan")}</AdminTh>}
                 <AdminTh>{t("bookingHealth.col.issues")}</AdminTh>
                 <AdminTh>{t("bookingHealth.col.actions")}</AdminTh>
               </tr>
@@ -195,9 +201,7 @@ export default function BookingHealthPage() {
                 </tr>
               ) : (
                 rows.map((row) => {
-                  const critical = row.issues.filter(
-                    (i) => i !== "portal_off" && i !== "inactive",
-                  );
+                  const critical = row.issues.filter((i) => i !== "portal_off" && i !== "inactive" && i !== "payments_paused");
                   return (
                     <tr key={row._id} className="border-t border-admin-border/60">
                       <td className="px-4 py-3">
@@ -263,13 +267,20 @@ export default function BookingHealthPage() {
                         ) : null}
                       </td>
                       <td className="px-4 py-3 text-sm">
-                        {row.stripe_connected ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-300">
-                            <CreditCard className="h-3.5 w-3.5" /> OK
-                          </span>
+                        {marketplaceOn ? (
+                          row.stripe_connected ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-300">
+                              <CreditCard className="h-3.5 w-3.5" /> OK
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-amber-300">
+                              <AlertTriangle className="h-3.5 w-3.5" /> Missing
+                            </span>
+                          )
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-amber-300">
-                            <AlertTriangle className="h-3.5 w-3.5" /> Missing
+                          <span className="font-mono text-xs text-admin-text">
+                            {row.specialistSubscriptionStatus ?? "none"}
+                            {row.must_change_password ? ` · ${t("specialists.roster.passwordGate")}` : ""}
                           </span>
                         )}
                       </td>

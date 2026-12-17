@@ -20,7 +20,7 @@ import type { AdminMessages } from "../../i18n/translations";
 
 type Priority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 type CampaignStatus = "scheduled" | "sending" | "sent" | "cancelled" | "failed";
-type Subscription = "any" | "subscribed" | "free";
+type Subscription = "any" | "subscribed" | "free" | "trial" | "trial_expired";
 type AudienceKind = "users" | "specialists" | "all";
 
 const TYPES = [
@@ -631,7 +631,7 @@ export function BroadcastWorkspace({
                   <div className="space-y-1.5">
                     <span className={labelCls}>{t("broadcast.campaign.subscription")}</span>
                     <div className="flex flex-wrap gap-1.5">
-                      {(["any", "subscribed", "free"] as Subscription[]).map((s) => (
+                      {(["any", "subscribed", "free", "trial", "trial_expired"] as Subscription[]).map((s) => (
                         <Chip
                           key={s}
                           active={segment.subscription === s}

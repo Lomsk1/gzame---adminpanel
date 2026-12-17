@@ -8,6 +8,8 @@ import MainSidebar from "../navigation/sidebar/sidebar";
 import NavBarMain from "../navigation/navbar/nav";
 import { Toaster } from "sonner";
 import { useAdminLocaleStore } from "../../store/locale/locale";
+import { useProductFlags } from "../../store/product/productFlags";
+import { MarketplacePauseBanner } from "../admin/marketplace-pause-banner";
 
 function AdminLocaleDocumentSync() {
   const locale = useAdminLocaleStore((s) => s.locale);
@@ -22,6 +24,11 @@ export default function RootLayout() {
   const location = useLocation();
   const role = useUserStore((s) => s.user?.role);
   const isRefreshing = navigation.state === "loading" && !navigation.location;
+  const loadFlags = useProductFlags((s) => s.load);
+
+  useEffect(() => {
+    void loadFlags();
+  }, [loadFlags]);
 
   if (isRefreshing) return <LoaderMain />;
   if (role && !canOpenPath(role, location.pathname)) return <Navigate to={MODERATOR_HOME} replace />;
@@ -36,6 +43,9 @@ export default function RootLayout() {
         <NavBarMain />
 
         <main className="flex-1 overflow-y-auto admin-page-enter">
+          <div className="px-4 pt-4 sm:px-6">
+            <MarketplacePauseBanner />
+          </div>
           <Outlet />
         </main>
       </div>

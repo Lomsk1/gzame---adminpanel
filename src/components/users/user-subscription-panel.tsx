@@ -40,7 +40,7 @@ export function UserSubscriptionPanel({ user, onChanged }: Props) {
 
   const provider = sub.subscriptionProvider ?? "none";
   const isAdminGrant = provider === "admin";
-  const paidActive = sub.isSubscribed && ["stripe", "apple", "revenuecat"].includes(provider);
+  const paidActive = sub.isSubscribed && ["stripe", "apple", "google", "revenuecat"].includes(provider);
   const expires = sub.subscriptionExpiresAt ? new Date(sub.subscriptionExpiresAt) : null;
   /** Admin grant with no end date. Server rejects extend on these; it can only be revoked or re-granted. */
   const isLifetime = isAdminGrant && sub.isSubscribed && !sub.subscriptionExpiresAt;
@@ -102,7 +102,13 @@ export function UserSubscriptionPanel({ user, onChanged }: Props) {
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-admin-text">
-              {sub.isSubscribed ? t("users.dossier.activeSubscriber") : t("users.dossier.freeTier")}
+              {sub.isSubscribed
+                ? t("users.dossier.activeSubscriber")
+                : user.app_trial_ends_at && new Date(user.app_trial_ends_at).getTime() > Date.now()
+                  ? t("users.dossier.trial")
+                  : sub.subscriptionStatus === "grace_period" || sub.subscriptionStatus === "billing_retry"
+                    ? sub.subscriptionStatus
+                    : t("users.dossier.freeTier")}
             </p>
             <p className="truncate font-mono text-[10px] text-admin-text-dim">
               {t(`users.sub.provider.${provider}`)} · {sub.subscriptionStatus ?? "none"}
@@ -111,6 +117,9 @@ export function UserSubscriptionPanel({ user, onChanged }: Props) {
                 : expires
                   ? ` · ${t("users.sub.until", { date: format(expires, "dd MMM yyyy") })}`
                   : ""}
+              {!sub.isSubscribed && user.app_trial_ends_at
+                ? ` · ${t("users.dossier.trialUntil", { date: format(new Date(user.app_trial_ends_at), "dd MMM yyyy") })}`
+                : ""}
             </p>
           </div>
         </div>

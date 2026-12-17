@@ -40,6 +40,11 @@ export interface DashboardStats {
     activeUsers: number;
     blockedUsers: number;
     subscribers: number;
+    freeUsers?: number;
+    trialUsers?: number;
+    trialExpiredUnpaid?: number;
+    graceUsers?: number;
+    marketplace_payments_enabled?: boolean;
     specialists: number;
     dau: number;
     wau: number;

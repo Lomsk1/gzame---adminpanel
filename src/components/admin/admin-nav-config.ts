@@ -58,7 +58,7 @@ export type NavGroupDef = {
 };
 
 /**
- * Sidebar order: operations first (specialists / marketplace), then users,
+ * Sidebar order: operations first (specialists / subscriptions), then users,
  * product content, AI tooling, growth systems.
  */
 export const ADMIN_NAV_GROUPS: NavGroupDef[] = [

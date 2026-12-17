@@ -1,4 +1,4 @@
-import { useLoaderData, useRevalidator, useSearchParams, useNavigation } from "react-router";
+import { useLoaderData, useRevalidator, useSearchParams, useNavigation, Link, useNavigate } from "react-router";
 import { useState, useEffect, useMemo } from "react";
 import axiosAuth from "../../helper/axios";
 import { GlassCard } from "../../components/cards/card-glass";
@@ -24,23 +24,27 @@ import { CourseOrdersPanel } from "../../components/payments/course-orders-panel
 import type { paymentsPageLoader, PaymentsOverview } from "../../features/payments/payments.loaders";
 import { formatPrice } from "../../components/specialists/constants";
 import { format, subDays, type Locale } from "date-fns";
-import { AdminCard, AdminPageHeader, AdminPageShell, AdminInput, AdminCheckbox } from "../../components/admin";
+import { AdminCard, AdminPageHeader, AdminPageShell, AdminInput, AdminCheckbox, MarketplacePauseBanner } from "../../components/admin";
 import { KpiSparkStrip, type KpiItem } from "../../components/charts/kpi-spark-strip";
 import { ADMIN_CHART_COLORS, adminAxisTick, adminChartTooltip } from "../../components/charts/chart-theme";
 import { useAdminT } from "../../store/locale/locale";
 import { useAdminDateLocale } from "../../i18n/date-locale";
+import { useProductFlags } from "../../store/product/productFlags";
 
 type RevenueSparkRow = {
   bucket: string;
   bookingGmvCents: number;
   bookingTakeCents: number;
+  subscriptionCents?: number;
+  specialistSubscriptionCents?: number;
 };
 type RevenueSpark = {
   range: { bucket: "day" | "week" | "month" };
   series: RevenueSparkRow[];
 };
 
-const PAYMENT_TABS = ["overview", "bookings", "courses", "payouts", "subscriptions", "ambassadors", "accruals", "compliance"] as const;
+const PAYMENT_TABS = ["overview", "bookings", "subscriptions", "ambassadors"] as const;
+const PARKED_TABS = ["courses", "payouts", "accruals", "compliance"] as const;
 
 function eur(cents: number) {
   return formatPrice(cents, "EUR");
@@ -55,7 +59,19 @@ function paymentsKpiItems(
   overview: PaymentsOverview,
   t: (k: keyof import("../../i18n/translations").AdminMessages) => string,
   vol: PaymentsOverview["bookingVolume"] | undefined,
+  marketplaceOn: boolean,
 ): KpiItem[] {
+  const scheduled = overview.bookingsByStatus?.scheduled ?? 0;
+  const saasActive = overview.specialistSaasByStatus?.active ?? 0;
+  if (!marketplaceOn) {
+    return [
+      { key: "subscribed", label: t("payments.stats.subscribedUsers"), value: String(overview.subscribedUsers) },
+      { key: "trial", label: t("payments.stats.trialUsers"), value: String(overview.trialUsers ?? 0) },
+      { key: "grace", label: t("payments.stats.graceUsers"), value: String(overview.graceUsers ?? 0) },
+      { key: "saas", label: t("payments.stats.specialistSaas"), value: String(saasActive) },
+      { key: "scheduled", label: t("payments.status.scheduled"), value: String(scheduled) },
+    ];
+  }
   return [
     { key: "subscribed", label: t("payments.stats.subscribedUsers"), value: String(overview.subscribedUsers) },
     { key: "gross", label: t("payments.stats.grossVolume"), value: eur(vol?.totalChargeCents ?? 0) },
@@ -81,6 +97,7 @@ function PaymentsOverviewPanel({
   onOpenPayouts: () => void;
 }) {
   const { t } = useAdminT();
+  const marketplaceOn = useProductFlags((s) => s.marketplacePaymentsEnabled);
   const { dateLocale } = useAdminDateLocale();
   const [revenue, setRevenue] = useState<RevenueSpark | null>(null);
 
@@ -131,10 +148,10 @@ function PaymentsOverviewPanel({
     return (revenue?.series ?? []).map((r) => ({
       key: r.bucket,
       label: bucketShort(r.bucket, bucket, dateLocale),
-      gmv: r.bookingGmvCents / 100,
-      take: r.bookingTakeCents / 100,
+      gmv: marketplaceOn ? r.bookingGmvCents / 100 : ((r.subscriptionCents ?? 0) + (r.specialistSubscriptionCents ?? 0)) / 100,
+      take: marketplaceOn ? r.bookingTakeCents / 100 : (r.specialistSubscriptionCents ?? 0) / 100,
     }));
-  }, [revenue, dateLocale]);
+  }, [revenue, dateLocale, marketplaceOn]);
 
   const accrualTotalCents = useMemo(
     () =>
@@ -151,7 +168,7 @@ function PaymentsOverviewPanel({
 
   return (
     <div className="space-y-5 admin-fade-up">
-      {(ops?.dueCount ?? 0) > 0 || (ops?.missingPayoutDetails ?? 0) > 0 ? (
+      {marketplaceOn && ((ops?.dueCount ?? 0) > 0 || (ops?.missingPayoutDetails ?? 0) > 0) ? (
         <AdminCard className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-admin-text">{t("payments.stats.payoutOpsTitle")}</h2>
@@ -228,7 +245,7 @@ function PaymentsOverviewPanel({
 
           <div className="min-w-0 lg:col-span-2">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-admin-text-dim mb-2">
-              {t("payments.overview.gmvTrend")}
+              {marketplaceOn ? t("payments.overview.gmvTrend") : t("analytics.kpi.clientSubscriptions")}
             </h3>
             <div className="relative w-full overflow-hidden h-[200px]">
               {gmvSeries.length === 0 ? (
@@ -377,12 +394,15 @@ function PaymentsLoadingSkeleton() {
 
 export default function PaymentsPage() {
   const { t } = useAdminT();
-  const { tab, overview, bookings, subscriptions, ambassadors, accruals } =
+  const { tab, overview, bookings, subscriptions, specialistSubscriptions, ambassadors, accruals, referrals, referralAccruals } =
     useLoaderData() as Awaited<ReturnType<typeof paymentsPageLoader>>;
   const [searchParams, setSearchParams] = useSearchParams();
   const revalidator = useRevalidator();
   const navigation = useNavigation();
+  const navigate = useNavigate();
+  const marketplaceOn = useProductFlags((s) => s.marketplacePaymentsEnabled);
   const activeTab = searchParams.get("tab") || tab || "overview";
+  const parkedTab = (PARKED_TABS as readonly string[]).includes(activeTab);
   const isLoading =
     navigation.state === "loading" &&
     (navigation.location?.pathname?.includes("/payments") ?? true);
@@ -422,10 +442,26 @@ export default function PaymentsPage() {
             {t(`payments.tab.${tabKey}`)}
           </button>
         ))}
+        {PARKED_TABS.map((tabKey) => (
+          <button
+            key={tabKey}
+            type="button"
+            onClick={() => setTab(tabKey)}
+            disabled={isLoading}
+            className={`rounded-xl px-4 py-2 text-sm font-semibold border transition-colors disabled:opacity-60 ${
+              activeTab === tabKey
+                ? "border-amber-500/50 bg-amber-500/10 text-amber-200"
+                : "border-admin-border/60 text-admin-text-muted hover:text-admin-text-dim"
+            }`}
+          >
+            {t(`payments.tab.${tabKey}`)}
+          </button>
+        ))}
       </div>
+      {parkedTab ? <MarketplacePauseBanner parked /> : null}
 
       {!isLoading && overview ? (
-        <KpiSparkStrip items={paymentsKpiItems(overview, t, vol)} />
+        <KpiSparkStrip items={paymentsKpiItems(overview, t, vol, marketplaceOn)} />
       ) : null}
 
       {isLoading ? <PaymentsLoadingSkeleton /> : null}
@@ -437,7 +473,7 @@ export default function PaymentsPage() {
       {!isLoading && activeTab === "bookings" ? (
         <GlassCard className="p-4 overflow-x-auto">
           <div className="flex flex-wrap gap-2 mb-4">
-            {["", "pending_payment", "paid", "completed", "disputed", "released", "refunded", "cancelled"].map((s) => (
+            {["", "scheduled", "pending_payment", "paid", "completed", "disputed", "released", "refunded", "cancelled"].map((s) => (
               <button
                 key={s || "all"}
                 type="button"
@@ -460,6 +496,11 @@ export default function PaymentsPage() {
               </button>
             ))}
           </div>
+          {searchParams.get("specialistId") ? (
+            <p className="mb-3 text-xs text-admin-text-dim">
+              {t("payments.table.specialist")}: {searchParams.get("specialistId")}
+            </p>
+          ) : null}
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-admin-text-dim border-b border-admin-border">
@@ -486,12 +527,45 @@ export default function PaymentsPage() {
                   </td>
                   <td className="py-2 pr-3">{b.service_snapshot?.title}</td>
                   <td className="py-2 pr-3">
-                    {b.specialist_id?.name ?? "—"}
-                    <div className="text-xs text-admin-text-dim">{b.specialist_id?.kyc_status}</div>
+                    {b.specialist_id?._id ? (
+                      <Link
+                        to={`/payments?tab=bookings&specialistId=${b.specialist_id._id}`}
+                        className="text-admin-primary hover:underline"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          const p = new URLSearchParams(searchParams);
+                          p.set("tab", "bookings");
+                          p.set("specialistId", String(b.specialist_id?._id));
+                          p.delete("page");
+                          setSearchParams(p);
+                        }}
+                      >
+                        {b.specialist_id?.name ?? "—"}
+                      </Link>
+                    ) : (
+                      b.specialist_id?.name ?? "—"
+                    )}
+                    {marketplaceOn ? (
+                      <div className="text-xs text-admin-text-dim">{b.specialist_id?.kyc_status}</div>
+                    ) : null}
                   </td>
-                  <td className="py-2 pr-3">{b.user_id?.nickname ?? b.user_id?.email}</td>
+                  <td className="py-2 pr-3">
+                    {b.user_id?._id ? (
+                      <button
+                        type="button"
+                        className="text-left text-admin-primary hover:underline"
+                        onClick={() => navigate("/users", { state: { openUserId: b.user_id?._id } })}
+                      >
+                        {b.user_id?.nickname ?? b.user_id?.email}
+                      </button>
+                    ) : (
+                      b.user_id?.nickname ?? b.user_id?.email
+                    )}
+                  </td>
                   <td className="py-2 pr-3 font-mono text-xs">
-                    {b.status}
+                    {t(`payments.status.${b.status}` as "payments.status.paid") === `payments.status.${b.status}`
+                      ? b.status
+                      : t(`payments.status.${b.status}` as "payments.status.paid")}
                     {b.status === "disputed" ? (
                       <span className="ml-1 text-amber-400" title={t("payments.disputedReview")}>
                         ⚠
@@ -565,47 +639,174 @@ export default function PaymentsPage() {
       ) : null}
 
       {!isLoading && activeTab === "subscriptions" ? (
-        <AdminCard className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-admin-text-dim border-b border-admin-border">
-                <th className="py-2 pr-3">{t("payments.table.user")}</th>
-                <th className="py-2 pr-3">{t("payments.table.role")}</th>
-                <th className="py-2 pr-3">{t("payments.table.status")}</th>
-                <th className="py-2 pr-3">{t("payments.table.provider")}</th>
-                <th className="py-2">{t("payments.table.expires")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {((subscriptions?.data ?? []) as Array<Record<string, string>>).length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-10 text-center text-sm text-admin-text-dim">
-                    {t("common.noResults")}
-                  </td>
-                </tr>
-              ) : ((subscriptions?.data ?? []) as Array<Record<string, string>>).map((u) => (
-                <tr key={String(u._id)} className="border-b border-admin-border/40">
-                  <td className="py-2 pr-3">{u.nickname ?? u.email}</td>
-                  <td className="py-2 pr-3">{u.role}</td>
-                  <td className="py-2 pr-3 font-mono text-xs">{u.subscriptionStatus}</td>
-                  <td className="py-2 pr-3">{u.subscriptionProvider}</td>
-                  <td className="py-2">
-                    {u.subscriptionExpiresAt
-                      ? format(new Date(u.subscriptionExpiresAt), "yyyy-MM-dd")
-                      : "—"}
-                  </td>
-                </tr>
+        <div className="space-y-4">
+          <AdminCard className="overflow-x-auto">
+            <h2 className="mb-3 text-sm font-semibold text-admin-text">{t("payments.subscriptions.clients")}</h2>
+            <div className="mb-3 flex flex-wrap gap-2">
+              {["", "trial", "active", "grace_period", "billing_retry", "cancelled", "expired"].map((s) => (
+                <button
+                  key={s || "all"}
+                  type="button"
+                  onClick={() => {
+                    const p = new URLSearchParams(searchParams);
+                    if (s) p.set("status", s);
+                    else p.delete("status");
+                    p.delete("page");
+                    setSearchParams(p);
+                  }}
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold border ${
+                    (searchParams.get("status") || "") === s
+                      ? "border-admin-primary text-admin-primary"
+                      : "border-admin-border text-admin-text-dim"
+                  }`}
+                >
+                  {s || t("payments.filter.all")}
+                </button>
               ))}
-            </tbody>
-          </table>
-        </AdminCard>
+            </div>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-admin-text-dim border-b border-admin-border">
+                  <th className="py-2 pr-3">{t("payments.table.user")}</th>
+                  <th className="py-2 pr-3">{t("payments.table.status")}</th>
+                  <th className="py-2 pr-3">{t("payments.table.provider")}</th>
+                  <th className="py-2">{t("payments.table.expires")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {((subscriptions?.data ?? []) as Array<Record<string, string>>).length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-10 text-center text-sm text-admin-text-dim">
+                      {t("common.noResults")}
+                    </td>
+                  </tr>
+                ) : ((subscriptions?.data ?? []) as Array<Record<string, string>>).map((u) => (
+                  <tr
+                    key={String(u._id)}
+                    className="cursor-pointer border-b border-admin-border/40 hover:bg-admin-primary/5"
+                    onClick={() => navigate("/users", { state: { openUserId: String(u._id) } })}
+                  >
+                    <td className="py-2 pr-3">{u.nickname ?? u.email}</td>
+                    <td className="py-2 pr-3 font-mono text-xs">
+                      {u.isSubscribed ? u.subscriptionStatus : u.app_trial_ends_at ? "trial" : u.subscriptionStatus}
+                    </td>
+                    <td className="py-2 pr-3">{u.subscriptionProvider || "—"}</td>
+                    <td className="py-2">
+                      {u.subscriptionExpiresAt
+                        ? format(new Date(u.subscriptionExpiresAt), "yyyy-MM-dd")
+                        : u.app_trial_ends_at
+                          ? format(new Date(u.app_trial_ends_at), "yyyy-MM-dd")
+                          : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {(subscriptions?.total ?? 0) > (subscriptions?.limit ?? 50) ? (
+              <div className="mt-4 flex items-center justify-between text-xs text-admin-text-dim">
+                <button
+                  type="button"
+                  disabled={(subscriptions?.page ?? 1) <= 1}
+                  onClick={() => setPage((subscriptions?.page ?? 1) - 1)}
+                  className="rounded-lg border border-admin-border px-3 py-1.5 hover:text-admin-text disabled:opacity-40"
+                >
+                  {t("common.previous")}
+                </button>
+                <span>
+                  {t("common.page", {
+                    current: subscriptions?.page ?? 1,
+                    total: Math.max(1, Math.ceil((subscriptions?.total ?? 0) / (subscriptions?.limit ?? 50))),
+                  })}
+                </span>
+                <button
+                  type="button"
+                  disabled={(subscriptions?.page ?? 1) >= Math.ceil((subscriptions?.total ?? 0) / (subscriptions?.limit ?? 50))}
+                  onClick={() => setPage((subscriptions?.page ?? 1) + 1)}
+                  className="rounded-lg border border-admin-border px-3 py-1.5 hover:text-admin-text disabled:opacity-40"
+                >
+                  {t("common.next")}
+                </button>
+              </div>
+            ) : null}
+          </AdminCard>
+
+          <AdminCard className="overflow-x-auto">
+            <h2 className="mb-3 text-sm font-semibold text-admin-text">{t("payments.subscriptions.specialists")}</h2>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-admin-text-dim border-b border-admin-border">
+                  <th className="py-2 pr-3">{t("payments.table.specialist")}</th>
+                  <th className="py-2 pr-3">{t("payments.table.status")}</th>
+                  <th className="py-2 pr-3">{t("payments.table.provider")}</th>
+                  <th className="py-2">{t("payments.table.expires")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {((specialistSubscriptions?.data ?? []) as Array<Record<string, string>>).length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="py-10 text-center text-sm text-admin-text-dim">
+                      {t("common.noResults")}
+                    </td>
+                  </tr>
+                ) : ((specialistSubscriptions?.data ?? []) as Array<Record<string, string>>).map((s) => (
+                  <tr key={String(s._id)} className="border-b border-admin-border/40">
+                    <td className="py-2 pr-3">{s.name ?? s.email}</td>
+                    <td className="py-2 pr-3 font-mono text-xs">{s.specialistSubscriptionStatus ?? "none"}</td>
+                    <td className="py-2 pr-3">{s.specialistSubscriptionProvider ?? "none"}</td>
+                    <td className="py-2">
+                      {s.specialistSubscriptionExpiresAt
+                        ? format(new Date(s.specialistSubscriptionExpiresAt), "yyyy-MM-dd")
+                        : s.trialEndsAt
+                          ? format(new Date(s.trialEndsAt), "yyyy-MM-dd")
+                          : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </AdminCard>
+        </div>
       ) : null}
 
       {!isLoading && activeTab === "ambassadors" ? (
-        <AmbassadorNetworkPanel ambassadors={ambassadors} t={t} eur={eur} onChanged={() => revalidator.revalidate()} />
+        <div className="space-y-4">
+          <AmbassadorNetworkPanel ambassadors={ambassadors} t={t} eur={eur} onChanged={() => revalidator.revalidate()} />
+          <AdminCard className="overflow-x-auto">
+            <h2 className="mb-3 text-sm font-semibold text-admin-text">{t("payments.referrals.title")}</h2>
+            <p className="mb-3 text-xs text-admin-text-dim">
+              {t("payments.referrals.recruits")}: {String((referrals as { recruitCount?: number } | null)?.recruitCount ?? 0)}
+            </p>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-admin-text-dim border-b border-admin-border">
+                  <th className="py-2 pr-3">{t("payments.table.specialist")}</th>
+                  <th className="py-2 pr-3">{t("specialists.roster.invite")}</th>
+                  <th className="py-2">{t("payments.referrals.recruits")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(((referrals as { referrers?: Array<Record<string, unknown>> } | null)?.referrers ?? [])).length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="py-8 text-center text-sm text-admin-text-dim">{t("common.noResults")}</td>
+                  </tr>
+                ) : ((referrals as { referrers?: Array<Record<string, unknown>> } | null)?.referrers ?? []).map((row) => (
+                  <tr key={String(row._id)} className="border-b border-admin-border/40">
+                    <td className="py-2 pr-3">{String(row.name ?? "—")}</td>
+                    <td className="py-2 pr-3 font-mono text-xs">{String(row.referral_code ?? "—")}</td>
+                    <td className="py-2">{String(row.recruit_count ?? 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </AdminCard>
+          <ReferralAccrualsTable rows={(referralAccruals?.data ?? []) as Array<Record<string, unknown>>} t={t} eur={eur} />
+        </div>
       ) : null}
 
       {!isLoading && activeTab === "accruals" ? (
+        <div className="space-y-4">
+          <ReferralAccrualsTable rows={(referralAccruals?.data ?? []) as Array<Record<string, unknown>>} t={t} eur={eur} />
+          {!marketplaceOn ? <MarketplacePauseBanner parked /> : null}
         <AdminCard className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -651,12 +852,59 @@ export default function PaymentsPage() {
             </tbody>
           </table>
         </AdminCard>
+        </div>
       ) : null}
 
       {!isLoading && activeTab === "compliance" ? (
         <ComplianceTab />
       ) : null}
     </AdminPageShell>
+  );
+}
+
+function ReferralAccrualsTable({
+  rows,
+  t,
+  eur,
+}: {
+  rows: Array<Record<string, unknown>>;
+  t: (key: keyof import("../../i18n/translations").AdminMessages) => string;
+  eur: (cents: number) => string;
+}) {
+  return (
+    <AdminCard className="overflow-x-auto">
+      <h2 className="mb-3 text-sm font-semibold text-admin-text">{t("payments.referrals.title")}</h2>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-admin-text-dim border-b border-admin-border">
+            <th className="py-2 pr-3">{t("payments.table.specialist")}</th>
+            <th className="py-2 pr-3">{t("payments.accruals.kind")}</th>
+            <th className="py-2 pr-3">{t("payments.accruals.state")}</th>
+            <th className="py-2">{t("payments.accruals.amount")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={4} className="py-8 text-center text-sm text-admin-text-dim">{t("common.noResults")}</td>
+            </tr>
+          ) : (
+            rows.map((row) => {
+              const referrer = row.referrer_specialist_id as { name?: string } | undefined;
+              const recruit = row.recruit_specialist_id as { name?: string } | undefined;
+              return (
+                <tr key={String(row._id)} className="border-b border-admin-border/40">
+                  <td className="py-2 pr-3">{referrer?.name ?? "—"} → {recruit?.name ?? "—"}</td>
+                  <td className="py-2 pr-3 font-mono text-xs">{String(row.kind ?? "subscription")}</td>
+                  <td className="py-2 pr-3 font-mono text-xs">{String(row.state ?? "—")}</td>
+                  <td className="py-2">{eur(Number(row.amount_cents ?? 0))}</td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+    </AdminCard>
   );
 }
 

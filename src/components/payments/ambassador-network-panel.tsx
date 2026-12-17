@@ -3,6 +3,7 @@ import axiosAuth from "../../helper/axios";
 import type { AdminMessages } from "../../i18n/translations";
 import { GlassCard } from "../cards/card-glass";
 import { ConfirmDialog } from "../ui/confirm-dialog";
+import { marketplacePaused } from "../../store/product/productFlags";
 
 type NetworkRollup = {
   specialists?: number;
@@ -24,6 +25,7 @@ export type AmbassadorRow = {
   _id: string;
   name?: string;
   ambassador_referral_code?: string;
+  referral_code?: string;
   ambassador_country_code?: string;
   network?: NetworkRollup;
 };
@@ -65,6 +67,7 @@ export function AmbassadorNetworkPanel({ ambassadors, t, eur, onChanged }: Props
   const [pendingClear, setPendingClear] = useState<AttributedClient | null>(null);
 
   const selected = (ambassadors?.ambassadors ?? []).find((a) => String(a._id) === selectedId);
+  const paused = marketplacePaused();
 
   const loadClients = async (ambassadorId: string) => {
     if (selectedId === ambassadorId) {
@@ -126,7 +129,7 @@ export function AmbassadorNetworkPanel({ ambassadors, t, eur, onChanged }: Props
                     <div className="flex justify-between gap-3">
                       <span className="font-medium">{String(a.name)}</span>
                       <span className="text-admin-text-dim font-mono text-xs text-right">
-                        {String(a.ambassador_referral_code ?? "—")}
+                        {String(a.referral_code ?? a.ambassador_referral_code ?? "—")}
                         {a.ambassador_country_code
                           ? ` · ${String(a.ambassador_country_code)}`
                           : ""}
@@ -140,12 +143,14 @@ export function AmbassadorNetworkPanel({ ambassadors, t, eur, onChanged }: Props
                         acq: network.subscriber_acquisition_count ?? 0,
                       })}
                     </div>
+                    {paused ? null : (
                     <div className="text-xs text-admin-text-dim">
                       {t("payments.ambassadors.volume", {
                         volume: eur(network.marketplace_volume_cents ?? 0),
                         earnings: eur(network.marketplace_earnings_cents ?? 0),
                       })}
                     </div>
+                    )}
                     <button
                       type="button"
                       className="text-xs text-admin-primary font-semibold"

@@ -7,10 +7,9 @@ import { toast } from "sonner";
 import axiosAuth from "../../helper/axios";
 import { useAdminT } from "../../store/locale/locale";
 import type { Specialist } from "../../types/specialist/specialist";
-import type { UsersDataType } from "../../types/user/user";
 import type { SpecialistAdminStatsResponse } from "../../types/specialist/marketplace-analytics";
-import { UserDetailDrawer } from "./user-detail-drawer";
 import { ButtonComponent } from "../form/button";
+import { useProductFlags } from "../../store/product/productFlags";
 import { ConfirmDialog } from "../ui/confirm-dialog";
 import ButtonCloseDrawer from "../ui/button-close-drawer";
 import { SpecialistStatusBadge } from "../specialists/specialist-status-badge";
@@ -21,7 +20,6 @@ import {
   getCountryName,
   getLanguageName,
 } from "../specialists/constants";
-import { PsychotypeBadge } from "../ui/psychotypeBadge";
 
 type DrawerTab = "directory" | "analytics" | "account";
 
@@ -36,6 +34,7 @@ const fetcher = (url: string) => axiosAuth.get(url).then((res) => res.data);
 
 export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted }: Props) {
   const { t } = useAdminT();
+  const marketplaceOn = useProductFlags((s) => s.marketplacePaymentsEnabled);
   const revalidator = useRevalidator();
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<DrawerTab>("directory");
@@ -56,18 +55,6 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
         ? { _id: specialist.referred_by_specialist_id, name: specialist.referred_by_specialist_id }
         : null,
   );
-  const linkedUserId = specialist.user_id?.trim() || null;
-
-  const {
-    data: linkedUserResponse,
-    isLoading: linkedUserLoading,
-    error: linkedUserError,
-  } = useSWR<{ data: UsersDataType["data"][0] }>(
-    linkedUserId ? `/api/v1/auth/users/${linkedUserId}` : null,
-    fetcher,
-    { revalidateOnFocus: false },
-  );
-
   const { data: statsResponse, isLoading: statsLoading } = useSWR<SpecialistAdminStatsResponse>(
     `/api/v1/specialists/${specialist._id}/admin/stats`,
     fetcher,
@@ -75,7 +62,17 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
   );
   const stats = statsResponse?.data ?? null;
 
-  const linkedUser = linkedUserResponse?.data ?? null;
+  const access = (() => {
+    if (specialist.must_change_password) return { allowed: false, reason: t("specialists.roster.passwordGate") };
+    const status = specialist.specialistSubscriptionStatus ?? "none";
+    const trialEnds = specialist.trialEndsAt ? new Date(specialist.trialEndsAt).getTime() : null;
+    if (status === "active") return { allowed: true, reason: t("specialists.account.accessAllowed") };
+    if (status === "trialing" && (trialEnds == null || trialEnds >= Date.now())) {
+      return { allowed: true, reason: t("specialists.subscription.trialActive") };
+    }
+    if (status === "trialing") return { allowed: true, reason: t("specialists.subscription.grace") };
+    return { allowed: false, reason: t("specialists.account.accessBlocked") };
+  })();
 
   const run = async (fn: () => Promise<void>, ok: string) => {
     setBusy(true);
@@ -114,6 +111,7 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
     const code = referralDraft.trim().toUpperCase();
     if (!code) return;
     void run(async () => {
+      await axiosAuth.get("/api/v1/specialists/referral/validate", { params: { code } });
       const res = await axiosAuth.post<{
         data?: {
           referred_by_specialist?: { _id: string; name: string } | null;
@@ -197,13 +195,8 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                   <SpecialistStatusBadge variant="portal">Portal</SpecialistStatusBadge>
                 ) : null}
               </div>
-              {linkedUser ? (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <PsychotypeBadge type={linkedUser.psychotype} />
-                  <span className="text-[10px] font-mono text-admin-text-dim">
-                    LVL {linkedUser.currentLevel} · {linkedUser.email}
-                  </span>
-                </div>
+              {specialist.portal_user_email ? (
+                <p className="mt-2 truncate font-mono text-[10px] text-admin-text-dim">{specialist.portal_user_email}</p>
               ) : null}
             </div>
           </div>
@@ -424,20 +417,9 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                 onChanged={() => revalidator.revalidate()}
               />
 
-              {!linkedUserId ? (
-                <div className="rounded-xl border border-dashed border-admin-border/60 bg-admin-bg/30 p-4 text-center">
-                  <p className="text-xs text-admin-text-dim">
-                    {t("specialists.detail.noPortalLinked")}
-                  </p>
-                  <ButtonComponent variant="oracle" size="sm" className="mt-3" onClick={onEdit}>
-                    {t("specialists.detail.enableEditPortal")}
-                  </ButtonComponent>
-                </div>
-              ) : (
-                <ButtonComponent variant="secondary" size="sm" onClick={() => setTab("account")}>
-                  {t("specialists.detail.viewPortalAccount")}
-                </ButtonComponent>
-              )}
+              <ButtonComponent variant="secondary" size="sm" onClick={() => setTab("account")}>
+                {t("specialists.detail.viewPortalAccount")}
+              </ButtonComponent>
             </div>
           ) : null}
 
@@ -454,7 +436,7 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                   <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-xl border border-admin-border/50 bg-admin-bg/30 p-3">
                       <p className="text-[10px] uppercase text-admin-text-muted">
-                        {t("specialists.overview.kpi.gmv")}
+                        {marketplaceOn ? t("specialists.overview.kpi.gmv") : t("analytics.kpi.marketplacePaused")}
                       </p>
                       <p className="mt-1 font-mono text-lg font-bold text-admin-text">
                         {formatPrice(stats.summary.gmvCents, "EUR")}
@@ -514,14 +496,29 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                     </section>
                   ) : null}
 
+                  <section>
+                    <h3 className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
+                      {t("specialists.detail.sessionsByStatus")}
+                    </h3>
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {Object.entries(stats.summary.bookingsByStatus ?? {}).map(([status, count]) => (
+                        <span key={status} className="rounded bg-admin-panel/50 px-1.5 py-0.5 font-mono text-[11px] text-admin-text">
+                          {status}: {count}
+                        </span>
+                      ))}
+                    </div>
+                  </section>
+
                   {stats.lastBooking ? (
                     <section>
                       <h3 className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
                         {t("specialists.detail.lastBooking")}
                       </h3>
                       <p className="mt-1 text-xs text-admin-text">
-                        {stats.lastBooking.status} ·{" "}
-                        {formatPrice(stats.lastBooking.total_charge_cents, "EUR")}
+                        {stats.lastBooking.status}
+                        {stats.lastBooking.scheduled_at
+                          ? ` · ${new Date(stats.lastBooking.scheduled_at).toLocaleString()}`
+                          : ""}
                       </p>
                     </section>
                   ) : null}
@@ -533,6 +530,12 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
                     >
                       {t("specialists.detail.manageHours")}
                     </Link>
+                    <Link
+                      to={`/payments?tab=bookings&specialistId=${specialist._id}`}
+                      className="rounded-lg border border-admin-border px-3 py-2 text-xs font-semibold text-admin-text-dim"
+                    >
+                      {t("specialists.detail.openBookings")}
+                    </Link>
                   </div>
                 </>
               )}
@@ -540,28 +543,46 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
           ) : null}
 
           {tab === "account" ? (
-            linkedUserLoading ? (
-              <div className="flex h-48 items-center justify-center">
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-admin-primary border-t-transparent" />
-              </div>
-            ) : linkedUserError || !linkedUser ? (
-              <div className="space-y-4 p-5">
-                <div className="rounded-xl border border-admin-error/30 bg-admin-error/5 p-4 text-center">
-                  <p className="text-sm text-admin-error">
-                    {linkedUserId
-                      ? t("specialists.detail.loadAccountFailed")
-                      : t("specialists.detail.noPortalUser")}
-                  </p>
+            <div className="space-y-4 p-5">
+              <h3 className="text-[10px] font-black uppercase tracking-widest text-admin-text-dim">
+                {t("specialists.account.portalPrincipal")}
+              </h3>
+              <dl className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <dt className="text-admin-text-muted">{t("specialists.roster.email")}</dt>
+                  <dd className="font-mono text-admin-text">{specialist.portal_user_email || "—"}</dd>
                 </div>
-                {!linkedUserId ? (
-                  <ButtonComponent variant="oracle" size="sm" onClick={onEdit}>
-                    {t("specialists.detail.enablePortal")}
-                  </ButtonComponent>
-                ) : null}
-              </div>
-            ) : (
-              <UserDetailDrawer user={linkedUser} onClose={onClose} embedded />
-            )
+                <div>
+                  <dt className="text-admin-text-muted">{t("specialists.roster.invite")}</dt>
+                  <dd className="text-admin-text">{specialist.invite_delivery_status ?? "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-admin-text-muted">{t("specialists.roster.passwordGate")}</dt>
+                  <dd className="text-admin-text">{specialist.must_change_password ? t("common.yes") : t("common.no")}</dd>
+                </div>
+                <div>
+                  <dt className="text-admin-text-muted">{t("specialists.roster.plan")}</dt>
+                  <dd className="font-mono text-admin-text">{specialist.specialistSubscriptionStatus ?? "none"}</dd>
+                </div>
+                <div>
+                  <dt className="text-admin-text-muted">{t("specialists.roster.trial")}</dt>
+                  <dd className="text-admin-text">
+                    {specialist.trialStartedAt ? new Date(specialist.trialStartedAt).toLocaleDateString() : "—"}
+                    {" → "}
+                    {specialist.trialEndsAt ? new Date(specialist.trialEndsAt).toLocaleString() : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-admin-text-muted">{t("specialists.account.portalPrincipal")}</dt>
+                  <dd className={access.allowed ? "text-emerald-300" : "text-amber-200"}>{access.reason}</dd>
+                </div>
+              </dl>
+              {!specialist.portal_enabled ? (
+                <ButtonComponent variant="oracle" size="sm" onClick={onEdit}>
+                  {t("specialists.detail.enablePortal")}
+                </ButtonComponent>
+              ) : null}
+            </div>
           ) : null}
         </div>
 
@@ -591,7 +612,7 @@ export function SpecialistDetailDrawer({ specialist, onClose, onEdit, onDeleted 
       <ConfirmDialog
         open={deleteOpen}
         title="Delete specialist?"
-        message={`Remove ${specialist.name} from the directory and portal. Client notes, profile, and login are deleted. Bookings/payouts stay for accounting; a redacted admin archive is kept (tax/ops — legal obligation & dispute defense).`}
+        message={`Remove ${specialist.name} from the directory and portal. Client notes, profile, and login are deleted. Session history stays for support; a redacted admin archive is kept.`}
         confirmLabel="Delete permanently"
         variant="danger"
         loading={busy}

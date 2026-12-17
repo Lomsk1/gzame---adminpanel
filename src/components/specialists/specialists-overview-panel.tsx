@@ -21,6 +21,7 @@ import type {
   MarketplaceAnalyticsData,
   MarketplaceSuggestion,
 } from "../../types/specialist/marketplace-analytics";
+import { useProductFlags } from "../../store/product/productFlags";
 
 function eur(cents: number) {
   return formatPrice(cents, "EUR");
@@ -30,10 +31,14 @@ const SUGGESTION_HINT_KEYS = {
   no_stripe: "specialists.overview.suggestion.no_stripe",
   no_open_slots: "specialists.overview.suggestion.no_open_slots",
   no_priced_service: "specialists.overview.suggestion.no_priced_service",
+  no_timed_service: "specialists.overview.suggestion.no_timed_service",
   bad_timezone: "specialists.overview.suggestion.bad_timezone",
   inactive_with_recent_demand: "specialists.overview.suggestion.inactive_with_recent_demand",
   high_dispute_rate: "specialists.overview.suggestion.high_dispute_rate",
   missing_profile: "specialists.overview.suggestion.missing_profile",
+  must_change_password: "specialists.overview.suggestion.must_change_password",
+  trial_expired: "specialists.overview.suggestion.trial_expired",
+  subscription_inactive: "specialists.overview.suggestion.subscription_inactive",
 } as const satisfies Record<string, keyof AdminMessages>;
 
 function suggestionHint(
@@ -54,6 +59,7 @@ type Props = {
 
 export function SpecialistsOverviewPanel({ analytics, onOpenSpecialist, onGoDirectory }: Props) {
   const { t } = useAdminT();
+  const marketplaceOn = useProductFlags((s) => s.marketplacePaymentsEnabled);
 
   if (!analytics) {
     return (
@@ -67,55 +73,92 @@ export function SpecialistsOverviewPanel({ analytics, onOpenSpecialist, onGoDire
   const gmvSpark = series.map((s) => s.gmvCents / 100);
   const bookingSpark = series.map((s) => s.bookings);
 
-  const kpiItems: KpiItem[] = [
-    {
-      key: "gmv",
-      label: t("specialists.overview.kpi.gmv"),
-      value: eur(summary.gmvCents),
-      hint: t("specialists.overview.kpi.inRange"),
-      spark: gmvSpark,
-      accent: "#1E6B59",
-    },
-    {
-      key: "bookings",
-      label: t("specialists.overview.kpi.bookings"),
-      value: summary.bookingsTotal,
-      hint: t("specialists.overview.kpi.allStatuses"),
-      spark: bookingSpark,
-      accent: "#3B82F6",
-    },
-    {
-      key: "fees",
-      label: t("specialists.overview.kpi.platformFee"),
-      value: eur(summary.platformFeeCents),
-      spark: gmvSpark,
-      accent: "#F59E0B",
-    },
-    {
-      key: "rating",
-      label: t("specialists.overview.kpi.avgRating"),
-      value: summary.avgRating != null ? summary.avgRating.toFixed(1) : "—",
-      hint:
-        summary.reviewCount > 0
-          ? t("specialists.overview.kpi.reviews", { n: summary.reviewCount })
-          : t("specialists.overview.kpi.noReviews"),
-      accent: "#8B5CF6",
-    },
-    {
-      key: "unhealthy",
-      label: t("specialists.overview.kpi.unhealthy"),
-      value: summary.readiness.unhealthy,
-      hint: t("specialists.overview.kpi.ofPortal", { n: summary.readiness.portal }),
-      accent: "#EF4444",
-    },
-    {
-      key: "noStripe",
-      label: t("specialists.overview.kpi.noStripe"),
-      value: summary.readiness.noStripe,
-      hint: t("specialists.overview.kpi.portalMissingConnect"),
-      accent: "#F97316",
-    },
-  ];
+  const kpiItems: KpiItem[] = marketplaceOn
+    ? [
+        {
+          key: "gmv",
+          label: t("specialists.overview.kpi.gmv"),
+          value: eur(summary.gmvCents),
+          hint: t("specialists.overview.kpi.inRange"),
+          spark: gmvSpark,
+          accent: "#1E6B59",
+        },
+        {
+          key: "bookings",
+          label: t("specialists.overview.kpi.bookings"),
+          value: summary.bookingsTotal,
+          hint: t("specialists.overview.kpi.allStatuses"),
+          spark: bookingSpark,
+          accent: "#3B82F6",
+        },
+        {
+          key: "fees",
+          label: t("specialists.overview.kpi.platformFee"),
+          value: eur(summary.platformFeeCents),
+          spark: gmvSpark,
+          accent: "#F59E0B",
+        },
+        {
+          key: "rating",
+          label: t("specialists.overview.kpi.avgRating"),
+          value: summary.avgRating != null ? summary.avgRating.toFixed(1) : "—",
+          accent: "#8B5CF6",
+        },
+        {
+          key: "unhealthy",
+          label: t("specialists.overview.kpi.unhealthy"),
+          value: summary.readiness.unhealthy,
+          hint: t("specialists.overview.kpi.ofPortal", { n: summary.readiness.portal }),
+          accent: "#EF4444",
+        },
+        {
+          key: "noStripe",
+          label: t("specialists.overview.kpi.noStripe"),
+          value: summary.readiness.noStripe,
+          hint: t("specialists.overview.kpi.portalMissingConnect"),
+          accent: "#F97316",
+        },
+      ]
+    : [
+        {
+          key: "bookings",
+          label: t("specialists.overview.kpi.bookings"),
+          value: summary.bookingsTotal,
+          hint: t("specialists.overview.kpi.allStatuses"),
+          spark: bookingSpark,
+          accent: "#3B82F6",
+        },
+        {
+          key: "trial",
+          label: t("specialists.overview.kpi.trialActive"),
+          value: summary.readiness.trialActive ?? 0,
+          accent: "#1E6B59",
+        },
+        {
+          key: "saas",
+          label: t("specialists.overview.kpi.saasActive"),
+          value: summary.readiness.saasActive ?? 0,
+          accent: "#2B6CB0",
+        },
+        {
+          key: "expiring",
+          label: t("specialists.overview.kpi.trialExpiring"),
+          value: summary.readiness.trialExpiring7d ?? 0,
+          accent: "#D69E2E",
+        },
+        {
+          key: "password",
+          label: t("specialists.overview.kpi.passwordGate"),
+          value: summary.readiness.passwordGate ?? 0,
+          accent: "#F97316",
+        },
+        {
+          key: "slots",
+          label: t("specialists.overview.kpi.noSlots"),
+          value: summary.readiness.noSlots,
+          accent: "#EF4444",
+        },
+      ];
 
   const statusData = Object.entries(summary.bookingsByStatus).map(([status, count]) => ({
     status,
@@ -148,12 +191,21 @@ export function SpecialistsOverviewPanel({ analytics, onOpenSpecialist, onGoDire
         >
           {t("nav.bookingHealth")}
         </Link>
-        <Link
-          to="/payments?tab=payouts"
-          className="inline-flex items-center rounded-xl border border-admin-border/60 bg-admin-panel/40 px-3.5 py-2 text-xs font-semibold text-admin-text-dim hover:border-admin-primary/40 hover:text-admin-text"
-        >
-          {t("specialists.overview.linkPayouts")}
-        </Link>
+        {marketplaceOn ? (
+          <Link
+            to="/payments?tab=payouts"
+            className="inline-flex items-center rounded-xl border border-admin-border/60 bg-admin-panel/40 px-3.5 py-2 text-xs font-semibold text-admin-text-dim hover:border-admin-primary/40 hover:text-admin-text"
+          >
+            {t("specialists.overview.linkPayouts")}
+          </Link>
+        ) : (
+          <Link
+            to="/payments?tab=subscriptions"
+            className="inline-flex items-center rounded-xl border border-admin-border/60 bg-admin-panel/40 px-3.5 py-2 text-xs font-semibold text-admin-text-dim hover:border-admin-primary/40 hover:text-admin-text"
+          >
+            {t("payments.tab.subscriptions")}
+          </Link>
+        )}
       </div>
 
       <KpiSparkStrip items={kpiItems} />

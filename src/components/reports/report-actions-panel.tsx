@@ -3,6 +3,7 @@ import type { ReportListItem } from "../../features/reports/reports.loaders";
 import { formatReportEur, reportCurrency, reportTotalCents } from "./report-utils";
 import { ReportNotifyToggles } from "./report-notify-toggles";
 import { useAdminT } from "../../store/locale/locale";
+import { marketplacePaused } from "../../store/product/productFlags";
 
 export type ResolveAction = "refund_full" | "refund_partial" | "release_specialist";
 
@@ -51,6 +52,7 @@ export function ReportActionsPanel(props: Props) {
   const totalLabel = formatReportEur(totalCents, currency);
   const partialCents = partialEur.trim() ? Math.round(Number.parseFloat(partialEur) * 100) : 0;
   const partialValid = partialCents > 0 && partialCents < totalCents;
+  const paused = marketplacePaused();
 
   return (
     <div className="space-y-5 admin-fade-up">
@@ -134,6 +136,9 @@ export function ReportActionsPanel(props: Props) {
           ) : null}
         </div>
 
+        {paused ? (
+          <p className="text-xs text-admin-text-dim">{t("marketplace.pause.parked")}</p>
+        ) : (
         <div className="grid gap-2">
           <ResolveActionCard
             title={t("reports.actionFullRefund")}
@@ -166,6 +171,7 @@ export function ReportActionsPanel(props: Props) {
             onClick={() => onResolveClick("release_specialist")}
           />
         </div>
+        )}
       </section>
     </div>
   );

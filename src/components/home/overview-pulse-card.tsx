@@ -10,6 +10,8 @@ type RevenuePulse = {
   netCents: number;
   currency: string;
   activeSubscribers: number;
+  clientCents: number;
+  specialistCents: number;
 };
 
 /** Replaces the dead Oracle widget with actionable money + AI pulse. */
@@ -25,7 +27,12 @@ export function OverviewPulseCard() {
       .get<{
         data: {
           currency: string;
-          totals: { netRevenueCents: number; activeSubscribers: number };
+          totals: {
+            netRevenueCents: number;
+            activeSubscribers: number;
+            clientSubscriptionCents?: number;
+            specialistSubscriptionCents?: number;
+          };
         };
       }>("/api/v1/stats/analytics/revenue", { params: { from, to } })
       .then((res) => {
@@ -34,6 +41,8 @@ export function OverviewPulseCard() {
           netCents: res.data.data.totals.netRevenueCents ?? 0,
           currency: (res.data.data.currency ?? "eur").toUpperCase(),
           activeSubscribers: res.data.data.totals.activeSubscribers ?? 0,
+          clientCents: res.data.data.totals.clientSubscriptionCents ?? 0,
+          specialistCents: res.data.data.totals.specialistSubscriptionCents ?? 0,
         });
       })
       .catch(() => {
@@ -44,17 +53,18 @@ export function OverviewPulseCard() {
     };
   }, []);
 
-  const money = (() => {
+  const moneyFrom = (cents: number, currency?: string) => {
     try {
       return new Intl.NumberFormat(undefined, {
         style: "currency",
-        currency: rev?.currency ?? "EUR",
+        currency: currency ?? "EUR",
         maximumFractionDigits: 0,
-      }).format((rev?.netCents ?? 0) / 100);
+      }).format(cents / 100);
     } catch {
-      return `€${((rev?.netCents ?? 0) / 100).toFixed(0)}`;
+      return `€${(cents / 100).toFixed(0)}`;
     }
-  })();
+  };
+  const money = moneyFrom(rev?.netCents ?? 0, rev?.currency);
 
   return (
     <AdminCard className="flex h-full flex-col gap-3.5 !p-4">
@@ -78,6 +88,13 @@ export function OverviewPulseCard() {
             n: (rev?.activeSubscribers ?? 0).toLocaleString(),
           })}
         </p>
+        {rev ? (
+          <p className="mt-1 text-[11px] text-admin-text-dim">
+            {t("analytics.kpi.clientSubscriptions")}: {moneyFrom(rev.clientCents, rev.currency)}
+            {" · "}
+            {t("analytics.kpi.specialistSubscriptions")}: {moneyFrom(rev.specialistCents, rev.currency)}
+          </p>
+        ) : null}
       </div>
 
       <div className="mt-auto space-y-2">

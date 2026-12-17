@@ -48,8 +48,31 @@ const SAVED_VIEWS: Array<{ id: string; params: Record<string, string> }> = [
     { id: "unverified", params: { verified: "0", role: "user" } },
     { id: "blocked", params: { status: "blocked", role: "user" } },
     { id: "subscribers", params: { subscription: "subscribed", role: "user" } },
+    { id: "trial", params: { subscription: "trial", role: "user" } },
+    { id: "trialExpired", params: { subscription: "trial_expired", role: "user" } },
+    { id: "grace", params: { subscription: "grace", role: "user" } },
+    { id: "expiring", params: { subscription: "expiring", role: "user" } },
     { id: "pending", params: { psychotype: "PENDING", role: "user" } },
 ];
+
+function membershipCell(
+    user: UsersDataType["data"][0],
+    t: ReturnType<typeof useAdminT>["t"],
+): string {
+    if (user.isSubscribed) {
+        return `${user.subscriptionProvider ?? "sub"} · ${user.subscriptionStatus ?? "active"}`;
+    }
+    if (user.subscriptionStatus === "grace_period" || user.subscriptionStatus === "billing_retry") {
+        return user.subscriptionStatus;
+    }
+    if (user.app_trial_ends_at && new Date(user.app_trial_ends_at).getTime() > Date.now()) {
+        return t("pages.users.filter.trial");
+    }
+    if (user.app_trial_ends_at && new Date(user.app_trial_ends_at).getTime() <= Date.now()) {
+        return t("pages.users.filter.trialExpired");
+    }
+    return t("pages.users.filter.free");
+}
 
 const PSYCHOTYPES = ["STALKER", "WARRIOR", "SHAMAN", "ARCHITECT", "SPARK", "ANOMALY", "PENDING"];
 
@@ -384,6 +407,19 @@ export default function UsersPage() {
                                             hint: `${stats?.subscriptionRate ?? 0}%`,
                                             accent: "#2B6CB0",
                                         },
+                                        {
+                                            key: "trial",
+                                            label: t("pages.users.trialUsers"),
+                                            value: (totals.trialUsers ?? 0).toLocaleString(),
+                                            hint: t("pages.users.trialExpired") + `: ${totals.trialExpiredUnpaid ?? 0}`,
+                                            accent: "#1E6B59",
+                                        },
+                                        {
+                                            key: "grace",
+                                            label: t("pages.users.graceUsers"),
+                                            value: (totals.graceUsers ?? 0).toLocaleString(),
+                                            accent: "#D69E2E",
+                                        },
                                     ]}
                                 />
 
@@ -411,8 +447,10 @@ export default function UsersPage() {
                                                     free: t("pages.users.filter.free"),
                                                     stripe: t("users.sub.provider.stripe"),
                                                     apple: t("users.sub.provider.apple"),
+                                                    google: t("users.sub.provider.google"),
                                                     revenuecat: t("users.sub.provider.revenuecat"),
                                                     admin: t("users.sub.provider.admin"),
+                                                    trial: t("users.sub.provider.trial"),
                                                     unknown: t("common.unknown"),
                                                 }}
                                             />
@@ -582,9 +620,15 @@ export default function UsersPage() {
                                 <option value="">{t("pages.users.filter.anyPlan")}</option>
                                 <option value="subscribed">{t("pages.users.filter.subscribed")}</option>
                                 <option value="free">{t("pages.users.filter.free")}</option>
+                                <option value="trial">{t("pages.users.filter.trial")}</option>
+                                <option value="trial_expired">{t("pages.users.filter.trialExpired")}</option>
+                                <option value="grace">{t("pages.users.filter.grace")}</option>
+                                <option value="billing_retry">{t("pages.users.filter.billingRetry")}</option>
+                                <option value="expiring">{t("pages.users.filter.expiring")}</option>
                                 <option value="admin">{t("users.sub.provider.admin")}</option>
                                 <option value="stripe">{t("users.sub.provider.stripe")}</option>
                                 <option value="apple">{t("users.sub.provider.apple")}</option>
+                                <option value="google">{t("users.sub.provider.google")}</option>
                                 <option value="revenuecat">{t("users.sub.provider.revenuecat")}</option>
                             </FilterSelect>
                             <FilterSelect name="verified" value={filters.verified} label={t("pages.users.filter.verified")}>
@@ -738,9 +782,12 @@ export default function UsersPage() {
                                                         </AdminTd>
                                                         <AdminTd>
                                                             <span className="text-[11px] text-admin-text-dim">
-                                                                {user.isSubscribed
-                                                                    ? (user.subscriptionProvider ?? "sub")
-                                                                    : t("pages.users.filter.free")}
+                                                                {membershipCell(user, t)}
+                                                                {user.subscriptionExpiresAt
+                                                                    ? ` · ${new Date(user.subscriptionExpiresAt).toLocaleDateString()}`
+                                                                    : user.app_trial_ends_at
+                                                                      ? ` · ${new Date(user.app_trial_ends_at).toLocaleDateString()}`
+                                                                      : ""}
                                                             </span>
                                                         </AdminTd>
                                                         <AdminTd>

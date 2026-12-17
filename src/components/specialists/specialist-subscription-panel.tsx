@@ -28,17 +28,21 @@ export function SpecialistSubscriptionPanel({ specialist, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState(30);
   const [lifetime, setLifetime] = useState(false);
+  const [until, setUntil] = useState("");
 
   const isAdminGrant = provider === "admin";
   const paidActive =
     ["active", "past_due"].includes(status) && ["stripe", "apple", "google"].includes(provider);
-  const isActive = status === "active" && provider !== "none";
+  const trialEnds = specialist.trialEndsAt ? new Date(specialist.trialEndsAt) : null;
+  const isTrial = status === "trialing" && (!trialEnds || trialEnds.getTime() >= Date.now());
+  const isActive = (status === "active" && provider !== "none") || isTrial;
   const isLifetime = isAdminGrant && status === "active" && !expiresAt;
   const expires = expiresAt ? new Date(expiresAt) : null;
 
   const open = (next: Action) => {
     setDays(30);
     setLifetime(false);
+    setUntil("");
     setAction(next);
   };
 
@@ -54,7 +58,8 @@ export function SpecialistSubscriptionPanel({ specialist, onChanged }: Props) {
         action,
         reason,
         lifetime: grantish && lifetime ? true : undefined,
-        days: grantish && !lifetime ? days : undefined,
+        until: grantish && !lifetime && until ? until : undefined,
+        days: grantish && !lifetime && !until ? days : undefined,
       });
       setStatus(res.data.data.specialistSubscriptionStatus);
       setProvider(res.data.data.specialistSubscriptionProvider as Provider);
@@ -93,6 +98,7 @@ export function SpecialistSubscriptionPanel({ specialist, onChanged }: Props) {
   const statusLine = [
     t(`specialists.subscription.provider.${provider}`),
     status,
+    trialEnds ? t("specialists.subscription.trialUntil", { date: format(trialEnds, "dd MMM yyyy") }) : null,
     isLifetime
       ? t("specialists.subscription.lifetime")
       : expires
@@ -118,7 +124,11 @@ export function SpecialistSubscriptionPanel({ specialist, onChanged }: Props) {
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-admin-text">
-              {isActive ? t("specialists.subscription.activePlan") : t("specialists.subscription.noPlan")}
+              {isTrial
+                ? t("specialists.subscription.trialActive")
+                : isActive
+                  ? t("specialists.subscription.activePlan")
+                  : t("specialists.subscription.noPlan")}
             </p>
             <p className="truncate font-mono text-[10px] text-admin-text-dim">{statusLine}</p>
           </div>
@@ -153,6 +163,9 @@ export function SpecialistSubscriptionPanel({ specialist, onChanged }: Props) {
         </div>
         {paidActive ? (
           <p className="text-[10px] leading-snug text-admin-text-dim">{t("specialists.subscription.paidHint")}</p>
+        ) : null}
+        {status === "trialing" && trialEnds && trialEnds.getTime() < Date.now() ? (
+          <p className="text-[10px] leading-snug text-amber-200">{t("specialists.subscription.grace")}</p>
         ) : null}
       </div>
 
@@ -207,7 +220,20 @@ export function SpecialistSubscriptionPanel({ specialist, onChanged }: Props) {
                 <p className="text-[11px] leading-snug text-admin-text-dim">
                   {t("specialists.subscription.lifetimeHint")}
                 </p>
-              ) : null}
+              ) : (
+                <label className="mt-2 block text-[11px] text-admin-text-dim">
+                  {t("specialists.subscription.untilDate")}
+                  <input
+                    type="date"
+                    value={until}
+                    onChange={(e) => {
+                      setUntil(e.target.value);
+                      setLifetime(false);
+                    }}
+                    className="mt-1 w-full rounded-lg border border-admin-border bg-admin-bg px-2 py-1.5 text-xs text-admin-text"
+                  />
+                </label>
+              )}
             </div>
           ) : null}
         </ReasonDialog>

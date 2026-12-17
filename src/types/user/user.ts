@@ -81,7 +81,7 @@ export interface UserDataType {
   /* Monetization and Task Limits */
   isSubscribed: boolean;
   subscriptionStatus?: "active" | "grace_period" | "billing_retry" | "cancelled" | "expired" | "none";
-  subscriptionProvider?: "revenuecat" | "stripe" | "apple" | "admin" | "none";
+  subscriptionProvider?: "revenuecat" | "stripe" | "apple" | "google" | "admin" | "none";
   subscriptionExpiresAt?: string;
   stripe_subscription_id?: string;
   app_trial_ends_at?: string | null;

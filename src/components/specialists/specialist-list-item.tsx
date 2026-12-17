@@ -1,6 +1,7 @@
 import type { Specialist, SpecialistCategory } from "../../types/specialist/specialist";
 import { countryToFlag, DEFAULT_AVATAR, formatServicePrice, getCountryName } from "./constants";
 import { SpecialistStatusBadge } from "./specialist-status-badge";
+import { hasBlockingReadinessIssues } from "../../lib/readiness";
 
 function categoryTitle(c: SpecialistCategory | string): string {
   if (typeof c === "string") return c;
@@ -59,7 +60,7 @@ export function SpecialistListItem({
             {specialist.portal_enabled ? (
               <SpecialistStatusBadge variant="portal">Portal</SpecialistStatusBadge>
             ) : null}
-            {readinessIssues.some((i) => i !== "portal_off" && i !== "inactive") ? (
+            {hasBlockingReadinessIssues(readinessIssues) ? (
               <SpecialistStatusBadge variant="inactive">Issues</SpecialistStatusBadge>
             ) : null}
           </div>

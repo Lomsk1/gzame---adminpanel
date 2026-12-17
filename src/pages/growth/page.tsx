@@ -62,6 +62,8 @@ const FUNNEL_LINKS: Record<string, string> = {
   Registered: "/users?role=user",
   "Email Verified": "/users?verified=1&role=user",
   Calibrated: "/users?role=user",
+  "In Trial": "/users?subscription=trial&role=user",
+  Subscribed: "/users?subscription=subscribed&role=user",
 };
 
 const chipClass =
@@ -133,6 +135,8 @@ export default function GrowthPage() {
     if (name === "Email Verified") return t("funnel.emailVerified");
     if (name === "Calibrated") return t("funnel.calibrated");
     if (name === "Registered") return t("funnel.registered");
+    if (name === "In Trial") return t("funnel.inTrial");
+    if (name === "Subscribed") return t("funnel.subscribed");
     return name;
   };
 

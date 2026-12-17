@@ -12,12 +12,14 @@ import {
   Webhook,
 } from "lucide-react";
 import { toast } from "sonner";
-import { AdminBadge, AdminButton, AdminCard, AdminPageHeader, AdminPageShell } from "../../components/admin";
+import { AdminBadge, AdminButton, AdminCard, AdminPageHeader, AdminPageShell, MarketplacePauseBanner } from "../../components/admin";
 import { ReasonDialog, type ReasonDialogValues } from "../../components/ui/reason-dialog";
 import { formatPrice } from "../../components/specialists/constants";
 import axiosAuth from "../../helper/axios";
 import { adminErrorMessage } from "../../helper/admin-error";
 import { useAdminT } from "../../store/locale/locale";
+import { useProductFlags } from "../../store/product/productFlags";
+import { Link } from "react-router";
 
 type Ref = { _id?: string; name?: string; nickname?: string; kyc_status?: string } | null | undefined;
 
@@ -90,8 +92,29 @@ type ReconcileRow = {
   acknowledged_by?: Ref;
 };
 
+type SpecialistOpsRow = {
+  _id: string;
+  name?: string;
+  email?: string;
+  inviteDeliveryStatus?: string;
+  mustChangePassword?: boolean;
+  specialistSubscriptionStatus?: string;
+  trialEndsAt?: string | null;
+  reason?: string;
+};
+
+type StuckSessionRow = {
+  _id: string;
+  status?: string;
+  scheduled_at?: string;
+  service_snapshot?: { title?: string };
+  specialist_id?: Ref;
+  user_id?: Ref & { email?: string };
+};
+
 type InboxData = {
   generatedAt: string;
+  marketplace_payments_enabled?: boolean;
   thresholds: { stuckSentDays: number; webhookStallMinutes: number };
   counts: {
     bookingPayouts: number;
@@ -100,6 +123,10 @@ type InboxData = {
     webhooks: number;
     reconcileOpen: number;
     reconcileAcknowledged: number;
+    invites?: number;
+    passwordGate?: number;
+    saasExpiry?: number;
+    stuckScheduled?: number;
   };
   lastReconcileSeenAt: string | null;
   bookingPayouts: BookingPayoutRow[];
@@ -107,9 +134,13 @@ type InboxData = {
   accruals: AccrualRow[];
   webhooks: WebhookRow[];
   reconcile: ReconcileRow[];
+  invites?: SpecialistOpsRow[];
+  passwordGate?: SpecialistOpsRow[];
+  saasExpiry?: SpecialistOpsRow[];
+  stuckScheduled?: StuckSessionRow[];
 };
 
-type Section = "payouts" | "accruals" | "webhooks" | "reconcile";
+type Section = "invites" | "passwordGate" | "saasExpiry" | "stuckScheduled" | "webhooks" | "payouts" | "accruals" | "reconcile";
 
 type PendingAction = {
   url: string;
@@ -127,6 +158,7 @@ const eur = (cents?: number, currency = "EUR") => formatPrice(cents ?? 0, curren
 
 export default function OpsInboxPage() {
   const { t } = useAdminT();
+  const marketplaceOn = useProductFlags((s) => s.marketplacePaymentsEnabled);
   const [data, setData] = useState<InboxData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,14 +189,18 @@ export default function OpsInboxPage() {
   const counts = data?.counts;
   const sectionCounts: Record<Section, number> = useMemo(
     () => ({
-      payouts: (counts?.bookingPayouts ?? 0) + (counts?.milestonePayouts ?? 0),
-      accruals: counts?.accruals ?? 0,
+      invites: counts?.invites ?? 0,
+      passwordGate: counts?.passwordGate ?? 0,
+      saasExpiry: counts?.saasExpiry ?? 0,
+      stuckScheduled: counts?.stuckScheduled ?? 0,
       webhooks: counts?.webhooks ?? 0,
-      reconcile: counts?.reconcileOpen ?? 0,
+      payouts: marketplaceOn ? (counts?.bookingPayouts ?? 0) + (counts?.milestonePayouts ?? 0) : 0,
+      accruals: marketplaceOn ? counts?.accruals ?? 0 : 0,
+      reconcile: marketplaceOn ? counts?.reconcileOpen ?? 0 : 0,
     }),
-    [counts],
+    [counts, marketplaceOn],
   );
-  const firstBusy = (Object.keys(sectionCounts) as Section[]).find((s) => sectionCounts[s] > 0) ?? "payouts";
+  const firstBusy = (Object.keys(sectionCounts) as Section[]).find((s) => sectionCounts[s] > 0) ?? "invites";
   const active = section ?? firstBusy;
   const totalOpen = Object.values(sectionCounts).reduce((a, b) => a + b, 0);
   const allClear = Boolean(data) && totalOpen === 0;
@@ -286,20 +322,36 @@ export default function OpsInboxPage() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <SectionTile
-          active={active === "payouts"}
-          onClick={() => setSection("payouts")}
-          icon={<Banknote className="h-4 w-4" />}
-          label={t("ops.section.payouts")}
-          count={sectionCounts.payouts}
-          hint={t("ops.section.payoutsHint", { days: data?.thresholds.stuckSentDays ?? 7 })}
+          active={active === "invites"}
+          onClick={() => setSection("invites")}
+          icon={<Users className="h-4 w-4" />}
+          label={t("ops.section.invites")}
+          count={sectionCounts.invites}
+          hint={t("ops.section.invitesHint")}
         />
         <SectionTile
-          active={active === "accruals"}
-          onClick={() => setSection("accruals")}
+          active={active === "passwordGate"}
+          onClick={() => setSection("passwordGate")}
+          icon={<AlertOctagon className="h-4 w-4" />}
+          label={t("ops.section.passwordGate")}
+          count={sectionCounts.passwordGate}
+          hint={t("ops.section.passwordGateHint")}
+        />
+        <SectionTile
+          active={active === "saasExpiry"}
+          onClick={() => setSection("saasExpiry")}
           icon={<Users className="h-4 w-4" />}
-          label={t("ops.section.accruals")}
-          count={sectionCounts.accruals}
-          hint={t("ops.section.accrualsHint")}
+          label={t("ops.section.saasExpiry")}
+          count={sectionCounts.saasExpiry}
+          hint={t("ops.section.saasExpiryHint")}
+        />
+        <SectionTile
+          active={active === "stuckScheduled"}
+          onClick={() => setSection("stuckScheduled")}
+          icon={<Inbox className="h-4 w-4" />}
+          label={t("ops.section.stuckScheduled")}
+          count={sectionCounts.stuckScheduled}
+          hint={t("ops.section.stuckScheduledHint")}
         />
         <SectionTile
           active={active === "webhooks"}
@@ -309,15 +361,54 @@ export default function OpsInboxPage() {
           count={sectionCounts.webhooks}
           hint={t("ops.section.webhooksHint", { minutes: data?.thresholds.webhookStallMinutes ?? 15 })}
         />
-        <SectionTile
-          active={active === "reconcile"}
-          onClick={() => setSection("reconcile")}
-          icon={<GitCompareArrows className="h-4 w-4" />}
-          label={t("ops.section.reconcile")}
-          count={sectionCounts.reconcile}
-          hint={t("ops.section.reconcileHint", { ack: counts?.reconcileAcknowledged ?? 0 })}
-        />
+        {marketplaceOn ? (
+          <>
+            <SectionTile
+              active={active === "payouts"}
+              onClick={() => setSection("payouts")}
+              icon={<Banknote className="h-4 w-4" />}
+              label={t("ops.section.payouts")}
+              count={sectionCounts.payouts}
+              hint={t("ops.section.payoutsHint", { days: data?.thresholds.stuckSentDays ?? 7 })}
+            />
+            <SectionTile
+              active={active === "accruals"}
+              onClick={() => setSection("accruals")}
+              icon={<Users className="h-4 w-4" />}
+              label={t("ops.section.accruals")}
+              count={sectionCounts.accruals}
+              hint={t("ops.section.accrualsHint")}
+            />
+            <SectionTile
+              active={active === "reconcile"}
+              onClick={() => setSection("reconcile")}
+              icon={<GitCompareArrows className="h-4 w-4" />}
+              label={t("ops.section.reconcile")}
+              count={sectionCounts.reconcile}
+              hint={t("ops.section.reconcileHint", { ack: counts?.reconcileAcknowledged ?? 0 })}
+            />
+          </>
+        ) : null}
       </div>
+      {!marketplaceOn ? (
+        <details className="rounded-xl border border-admin-border/60 bg-admin-panel/30 p-3">
+          <summary className="cursor-pointer text-xs font-semibold text-admin-text-dim">{t("ops.legacyParked")}</summary>
+          <div className="mt-3 space-y-3">
+            <MarketplacePauseBanner parked />
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="rounded-lg border border-admin-border px-3 py-1.5 text-xs" onClick={() => setSection("payouts")}>
+                {t("ops.section.payouts")} ({(counts?.bookingPayouts ?? 0) + (counts?.milestonePayouts ?? 0)})
+              </button>
+              <button type="button" className="rounded-lg border border-admin-border px-3 py-1.5 text-xs" onClick={() => setSection("accruals")}>
+                {t("ops.section.accruals")} ({counts?.accruals ?? 0})
+              </button>
+              <button type="button" className="rounded-lg border border-admin-border px-3 py-1.5 text-xs" onClick={() => setSection("reconcile")}>
+                {t("ops.section.reconcile")} ({counts?.reconcileOpen ?? 0})
+              </button>
+            </div>
+          </div>
+        </details>
+      ) : null}
 
       {loading && !data ? (
         <div className="flex items-center justify-center py-16 text-admin-text-dim">
@@ -333,11 +424,48 @@ export default function OpsInboxPage() {
         </AdminCard>
       ) : null}
 
-      {data && !allClear && active === "payouts" && sectionCounts.payouts === 0 ? (
+      {data && active === "invites" ? (
+        <OpsSpecialistQueue title={t("ops.section.invites")} rows={data.invites ?? []} empty={t("ops.sectionEmpty")} />
+      ) : null}
+      {data && active === "passwordGate" ? (
+        <OpsSpecialistQueue title={t("ops.section.passwordGate")} rows={data.passwordGate ?? []} empty={t("ops.sectionEmpty")} />
+      ) : null}
+      {data && active === "saasExpiry" ? (
+        <OpsSpecialistQueue title={t("ops.section.saasExpiry")} rows={data.saasExpiry ?? []} empty={t("ops.sectionEmpty")} />
+      ) : null}
+      {data && active === "stuckScheduled" ? (
+        <AdminCard className="space-y-3">
+          <SectionHeading title={t("ops.section.stuckScheduled")} />
+          {(data.stuckScheduled ?? []).length === 0 ? (
+            <p className="py-8 text-center text-sm text-admin-text-dim">{t("ops.sectionEmpty")}</p>
+          ) : (
+            <ul className="divide-y divide-admin-border/40 overflow-hidden rounded-xl border border-admin-border/60">
+              {(data.stuckScheduled ?? []).map((row) => (
+                <li key={row._id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                  <div>
+                    <p className="font-semibold text-admin-text">{row.service_snapshot?.title ?? row._id}</p>
+                    <p className="text-xs text-admin-text-dim">
+                      {row.specialist_id?.name ?? "—"} · {row.user_id?.nickname ?? row.user_id?.email ?? "—"} · {row.scheduled_at ? new Date(row.scheduled_at).toLocaleString() : "—"}
+                    </p>
+                  </div>
+                  <Link
+                    to={`/payments?tab=bookings&status=scheduled${row.specialist_id?._id ? `&specialistId=${row.specialist_id._id}` : ""}`}
+                    className="text-xs font-semibold text-admin-primary hover:underline"
+                  >
+                    {t("specialists.detail.openBookings")}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </AdminCard>
+      ) : null}
+
+      {data && active === "payouts" && (data.bookingPayouts.length + data.milestonePayouts.length) === 0 ? (
         <AdminCard className="py-10 text-center text-sm text-admin-text-dim">{t("ops.sectionEmpty")}</AdminCard>
       ) : null}
 
-      {data && active === "payouts" && sectionCounts.payouts > 0 ? (
+      {data && active === "payouts" && (data.bookingPayouts.length + data.milestonePayouts.length) > 0 ? (
         <AdminCard className="space-y-3" padding="md">
           <SectionHeading title={t("ops.section.payouts")} />
           <ul className="divide-y divide-admin-border/40 overflow-hidden rounded-xl border border-admin-border/60">
@@ -382,11 +510,11 @@ export default function OpsInboxPage() {
         </AdminCard>
       ) : null}
 
-      {data && !allClear && active === "accruals" && sectionCounts.accruals === 0 ? (
+      {data && active === "accruals" && data.accruals.length === 0 ? (
         <AdminCard className="py-10 text-center text-sm text-admin-text-dim">{t("ops.sectionEmpty")}</AdminCard>
       ) : null}
 
-      {data && active === "accruals" && sectionCounts.accruals > 0 ? (
+      {data && active === "accruals" && data.accruals.length > 0 ? (
         <AdminCard className="space-y-3">
           <SectionHeading title={t("ops.section.accruals")} />
           <ul className="divide-y divide-admin-border/40 overflow-hidden rounded-xl border border-admin-border/60">
@@ -592,6 +720,40 @@ export default function OpsInboxPage() {
         />
       ) : null}
     </AdminPageShell>
+  );
+}
+
+function OpsSpecialistQueue({
+  title,
+  rows,
+  empty,
+}: {
+  title: string;
+  rows: SpecialistOpsRow[];
+  empty: string;
+}) {
+  return (
+    <AdminCard className="space-y-3">
+      <SectionHeading title={title} />
+      {rows.length === 0 ? (
+        <p className="py-8 text-center text-sm text-admin-text-dim">{empty}</p>
+      ) : (
+        <ul className="divide-y divide-admin-border/40 overflow-hidden rounded-xl border border-admin-border/60">
+          {rows.map((row) => (
+            <li key={row._id} className="px-4 py-3 text-sm">
+              <p className="font-semibold text-admin-text">{row.name ?? row._id}</p>
+              <p className="text-xs text-admin-text-dim">
+                {row.email ?? "—"}
+                {row.inviteDeliveryStatus ? ` · ${row.inviteDeliveryStatus}` : ""}
+                {row.mustChangePassword ? " · password" : ""}
+                {row.specialistSubscriptionStatus ? ` · ${row.specialistSubscriptionStatus}` : ""}
+                {row.reason ? ` · ${row.reason}` : ""}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </AdminCard>
   );
 }
 

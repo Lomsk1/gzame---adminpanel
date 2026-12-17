@@ -18,5 +18,6 @@ export {
 } from "./admin-table";
 export { AdminBadge, AdminStatus } from "./admin-badge";
 export { AdminToolbar } from "./admin-toolbar";
+export { MarketplacePauseBanner } from "./marketplace-pause-banner";
 export { ADMIN_NAV_GROUPS, ADMIN_PANEL_CLASS, NAV_EXACT_MATCH } from "./admin-nav-config";
 export type { NavGroupDef, NavLinkDef } from "./admin-nav-config";

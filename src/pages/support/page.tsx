@@ -16,7 +16,7 @@ type ReplyStatus = "pending_user" | "resolved" | "open";
 const CATEGORIES: Category[] = ["account", "billing", "bug", "specialist", "privacy", "feedback", "other"];
 const STATUS_TABS: StatusFilter[] = ["active", "open", "pending_user", "resolved", "closed", ""];
 
-type PersonRef = { _id: string; nickname?: string; email?: string; isSubscribed?: boolean } | null;
+type PersonRef = { _id: string; nickname?: string; email?: string; isSubscribed?: boolean; role?: string } | null;
 
 type TicketRow = {
   _id: string;
@@ -300,6 +300,7 @@ export default function SupportInboxPage() {
                         </div>
                         <p className="truncate text-[11px] text-admin-text-dim">
                           {row.user_id?.nickname ?? "—"}
+                          {row.user_id?.role === "specialist" ? ` · ${t("support.specialist")}` : ""}
                           {row.user_id?.email ? ` · ${row.user_id.email}` : ""}
                           {row.assigned_to?.nickname ? ` · ${t("support.assignedTo", { name: row.assigned_to.nickname })}` : ""}
                         </p>
@@ -344,6 +345,7 @@ export default function SupportInboxPage() {
                     <h2 className="truncate text-base font-semibold text-admin-text">{tkt.subject}</h2>
                     <p className="text-[11px] text-admin-text-dim">
                       {tkt.user_id?.nickname ?? "—"}
+                      {tkt.user_id?.role === "specialist" ? ` · ${t("support.specialist")}` : ""}
                       {tkt.user_id?.email ? ` · ${tkt.user_id.email}` : ""}
                       {tkt.user_id?.isSubscribed ? ` · ${t("support.subscriber")}` : ""}
                     </p>

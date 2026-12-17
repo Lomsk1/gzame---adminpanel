@@ -49,7 +49,7 @@ export default function SpecialistFormPage() {
         } else if (result.inviteDeliveryStatus === "sent") {
           toast.message(t("specialists.toast.inviteEmailSent"));
         }
-        // Account created → open profile editor (directory card, reach, service, payout).
+        // Account created → open profile editor (directory card, reach, sessions, portal).
         navigate(`/specialists/${result.specialistId}/edit`, { replace: true });
         return;
       }

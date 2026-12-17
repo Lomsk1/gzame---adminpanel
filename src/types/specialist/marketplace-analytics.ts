@@ -2,10 +2,14 @@ export type MarketplaceSuggestionCode =
   | "no_stripe"
   | "no_open_slots"
   | "no_priced_service"
+  | "no_timed_service"
   | "bad_timezone"
   | "inactive_with_recent_demand"
   | "high_dispute_rate"
-  | "missing_profile";
+  | "missing_profile"
+  | "must_change_password"
+  | "trial_expired"
+  | "subscription_inactive";
 
 export type MarketplaceSuggestion = {
   code: MarketplaceSuggestionCode;
@@ -48,7 +52,14 @@ export type MarketplaceAnalyticsData = {
       badTimezone: number;
       noSlots: number;
       noStripe: number;
+      trialActive?: number;
+      saasActive?: number;
+      trialExpiring7d?: number;
+      inviteFailed?: number;
+      passwordGate?: number;
+      marketplace_payments_enabled?: boolean;
     };
+    marketplace_payments_enabled?: boolean;
   };
   series: Array<{ bucket: string; bookings: number; gmvCents: number }>;
   leaderboard: MarketplaceLeaderboardRow[];

@@ -12,6 +12,9 @@ export interface StatsUserTypes {
         activeUsers: number;
         blockedUsers: number;
         subscribers: number;
+        trialUsers?: number;
+        trialExpiredUnpaid?: number;
+        graceUsers?: number;
         avgLevel: number;
         avgStreak: number;
         totalSubPsichotypeUsers: number;

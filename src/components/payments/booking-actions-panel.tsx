@@ -5,6 +5,7 @@ import { adminErrorMessage } from "../../helper/admin-error";
 import { useAdminT } from "../../store/locale/locale";
 import { ReasonDialog } from "../ui/reason-dialog";
 import { formatPrice } from "../specialists/constants";
+import { marketplacePaused } from "../../store/product/productFlags";
 
 type BookingAction = "refund_full" | "refund_partial" | "cancel" | "force_release" | "unfreeze";
 
@@ -40,7 +41,8 @@ export function BookingActionsPanel({
   const [amount, setAmount] = useState("");
   const [refundFee, setRefundFee] = useState(true);
 
-  const refundable = status === "paid" || status === "completed";
+  const paused = marketplacePaused();
+  const refundable = !paused && (status === "paid" || status === "completed");
   const maxPartial = Math.max(0, orderCents - refundedCents - 1);
   const amountCents = Math.round(Number(amount.replace(",", ".")) * 100);
   const amountValid = Number.isFinite(amountCents) && amountCents > 0 && amountCents <= maxPartial;
@@ -76,7 +78,7 @@ export function BookingActionsPanel({
     { key: "refund_full", label: t("bookingActions.refundFull"), show: refundable, danger: true },
     { key: "refund_partial", label: t("bookingActions.refundPartial"), show: refundable && maxPartial > 0 },
     { key: "force_release", label: t("bookingActions.forceRelease"), show: refundable },
-    { key: "cancel", label: t("bookingActions.cancel"), show: status === "pending_payment", danger: true },
+    { key: "cancel", label: t("bookingActions.cancel"), show: status === "pending_payment" || status === "scheduled", danger: true },
     { key: "unfreeze", label: t("bookingActions.unfreeze"), show: Boolean(frozen) && status !== "disputed" },
   ];
   const visible = buttons.filter((b) => b.show);

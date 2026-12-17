@@ -22,6 +22,7 @@ import { downloadAnalyticsCsv } from "../../features/stats/analytics-export";
 import { useAdminT } from "../../store/locale/locale";
 import type { AdminMessages } from "../../i18n/translations";
 import { useAdminDateLocale } from "../../i18n/date-locale";
+import { useProductFlags } from "../../store/product/productFlags";
 
 type Bucket = "day" | "week" | "month";
 type Preset = "7d" | "30d" | "90d" | "12m" | "custom";
@@ -29,6 +30,7 @@ type Preset = "7d" | "30d" | "90d" | "12m" | "custom";
 type RevenueRow = {
   bucket: string;
   subscriptionCents: number;
+  specialistSubscriptionCents?: number;
   invoices: number;
   bookingGmvCents: number;
   bookingTakeCents: number;
@@ -46,6 +48,8 @@ type Revenue = {
   currencies: { currency: string; cents: number }[];
   totals: {
     subscriptionCents: number;
+    clientSubscriptionCents?: number;
+    specialistSubscriptionCents?: number;
     invoices: number;
     bookingGmvCents: number;
     courseGmvCents: number;
@@ -138,6 +142,7 @@ function readInitial(sp: URLSearchParams): {
 
 export default function AnalyticsPage() {
   const { t } = useAdminT();
+  const marketplaceOn = useProductFlags((s) => s.marketplacePaymentsEnabled);
   const { dateLocale, intlTag } = useAdminDateLocale();
   const num = useCallback((n: number) => n.toLocaleString(intlTag), [intlTag]);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -204,7 +209,7 @@ export default function AnalyticsPage() {
       (revenue?.series ?? []).map((r) => ({
         key: r.bucket,
         label: bucketLabel(r.bucket, revenue!.range.bucket, dateLocale),
-        subscriptions: r.subscriptionCents / 100,
+        subscriptions: (r.subscriptionCents + (r.specialistSubscriptionCents ?? 0)) / 100,
         bookings: r.bookingTakeCents / 100,
         courses: r.courseTakeCents / 100,
         refunds: r.courseRefundedCents / 100,
@@ -244,15 +249,22 @@ export default function AnalyticsPage() {
       delta: prev ? pctDelta(totals?.netRevenueCents ?? 0, prev.netRevenueCents ?? 0) : undefined,
     },
     {
-      label: t("analytics.kpi.subscriptions"),
-      value: money(totals?.subscriptionCents ?? 0),
+      label: t("analytics.kpi.clientSubscriptions"),
+      value: money(totals?.clientSubscriptionCents ?? totals?.subscriptionCents ?? 0),
       hint: t("analytics.kpi.invoices", { count: totals?.invoices ?? 0 }),
-      delta: prev ? pctDelta(totals?.subscriptionCents ?? 0, prev.subscriptionCents ?? 0) : undefined,
+      delta: prev ? pctDelta(totals?.clientSubscriptionCents ?? totals?.subscriptionCents ?? 0, prev.clientSubscriptionCents ?? prev.subscriptionCents ?? 0) : undefined,
     },
     {
-      label: t("analytics.kpi.marketplaceGmv"),
+      label: t("analytics.kpi.specialistSubscriptions"),
+      value: money(totals?.specialistSubscriptionCents ?? 0),
+      hint: t("analytics.kpi.subscriptions"),
+    },
+    {
+      label: marketplaceOn ? t("analytics.kpi.marketplaceGmv") : t("analytics.kpi.marketplacePaused"),
       value: money(gmv),
-      hint: t("analytics.kpi.take", { value: money(totals?.platformTakeCents ?? 0) }),
+      hint: marketplaceOn
+        ? t("analytics.kpi.take", { value: money(totals?.platformTakeCents ?? 0) })
+        : t("marketplace.pause.parked"),
     },
     {
       label: t("analytics.kpi.refunds"),

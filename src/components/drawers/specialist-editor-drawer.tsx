@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { AdminDrawerShell } from "./admin-drawer-shell";
 import { useAdminT } from "../../store/locale/locale";
+import { useProductFlags } from "../../store/product/productFlags";
 import type { Specialist, SpecialistCategory } from "../../types/specialist/specialist";
 import {
   AvatarUploadField,
@@ -50,6 +51,8 @@ export type SpecialistFormData = {
   languages?: string[];
   /** Optional referrer code — create only. */
   applyReferralCode?: string;
+  fullClientAccess?: boolean;
+  monthlyClientLimit?: number | "";
 };
 
 type WizardStep = "profile" | "service" | "portal";
@@ -86,6 +89,7 @@ export const SpecialistEditorDrawer = ({
   variant = "drawer",
 }: Props) => {
   const { t } = useAdminT();
+  const marketplaceOn = useProductFlags((s) => s.marketplacePaymentsEnabled);
   const isPage = variant === "page";
   const isCreate = !specialist;
   const WIZARD_STEPS = EDIT_WIZARD_STEPS;
@@ -176,11 +180,14 @@ export const SpecialistEditorDrawer = ({
 
   const stepIndex = WIZARD_STEPS.indexOf(step);
 
-  const pricedServiceReady = serviceDrafts.some(
-    (d) =>
-      d.title.trim().length > 0 &&
-      d.price !== "" &&
-      Number(d.price) > 0,
+  const pricedServiceReady = serviceDrafts.some((d) => {
+    if (!d.title.trim() || Number(d.duration_minutes) <= 0) return false;
+    if (marketplaceOn) return d.price !== "" && Number(d.price) > 0;
+    return true;
+  });
+  const [fullClientAccess, setFullClientAccess] = useState(Boolean(specialist?.full_client_access));
+  const [monthlyClientLimit, setMonthlyClientLimit] = useState<number | "">(
+    typeof specialist?.monthly_client_limit === "number" ? specialist.monthly_client_limit : "",
   );
 
   const updateServiceDraft = (
@@ -293,6 +300,8 @@ export const SpecialistEditorDrawer = ({
       applyReferralCode: isCreate
         ? applyReferralCode.trim() || undefined
         : undefined,
+      fullClientAccess,
+      monthlyClientLimit,
     });
   };
 
@@ -706,12 +715,16 @@ export const SpecialistEditorDrawer = ({
       {step === "service" ? (
         <div className="space-y-4">
           {!pricedServiceReady ? (
-            <WizardHintBanner tone="warning">{t("specialists.wizard.warn.service")}</WizardHintBanner>
+            <WizardHintBanner tone="warning">
+              {marketplaceOn ? t("specialists.wizard.warn.service") : t("specialists.wizard.warn.serviceTimed")}
+            </WizardHintBanner>
           ) : (
             <WizardHintBanner tone="success">
-              {serviceDrafts.filter((d) => d.title.trim() && Number(d.price) > 0).length > 1
-                ? t("specialists.wizard.ok.servicesMulti")
-                : t("specialists.wizard.ok.service")}
+              {marketplaceOn
+                ? serviceDrafts.filter((d) => d.title.trim() && Number(d.price) > 0).length > 1
+                  ? t("specialists.wizard.ok.servicesMulti")
+                  : t("specialists.wizard.ok.service")
+                : t("specialists.wizard.ok.serviceTimed")}
             </WizardHintBanner>
           )}
           <FormSection
@@ -977,6 +990,23 @@ export const SpecialistEditorDrawer = ({
           {!specialist?.portal_enabled ? (
             <p className="text-xs text-admin-text-muted">{t("specialists.wizard.skipPortalHint")}</p>
           ) : null}
+          <FormSection title={t("specialists.editor.capacity")} description="" icon="👥" forceOpen={isPage}>
+            <WizardToggleRow
+              checked={fullClientAccess}
+              onChange={setFullClientAccess}
+              title={t("specialists.editor.fullClientAccess")}
+              description={t("specialists.editor.fullClientAccess")}
+            />
+            <WizardField label={t("specialists.editor.monthlyClientLimit")}>
+              <input
+                type="number"
+                min={0}
+                value={monthlyClientLimit}
+                onChange={(e) => setMonthlyClientLimit(e.target.value === "" ? "" : Number(e.target.value))}
+                className={inputFieldClass}
+              />
+            </WizardField>
+          </FormSection>
         </div>
       ) : null}
     </>

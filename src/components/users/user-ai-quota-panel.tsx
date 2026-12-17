@@ -149,6 +149,11 @@ export function UserAiQuotaPanel({ user, onChanged }: Props) {
         <p className="text-[11px] text-admin-text-dim">
           {t("users.aiQuota.defaultHint", { limit: String(defaultLimit) })}
         </p>
+        {data?.app_trial_ends_at ? (
+          <p className="text-[11px] text-admin-text-dim">
+            {t("users.aiQuota.trialEnds", { date: new Date(data.app_trial_ends_at).toLocaleString() })}
+          </p>
+        ) : null}
 
         <label className="flex items-center gap-2 text-xs text-admin-text">
           <input

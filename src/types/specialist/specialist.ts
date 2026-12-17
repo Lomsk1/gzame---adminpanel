@@ -55,6 +55,8 @@ export interface Specialist {
   specialistSubscriptionStatus?: string;
   specialistSubscriptionProvider?: "stripe" | "apple" | "google" | "admin" | "none";
   specialistSubscriptionExpiresAt?: string | null;
+  trialStartedAt?: string | null;
+  trialEndsAt?: string | null;
   portal_user_email?: string;
   invite_delivery_status?: string | null;
   must_change_password?: boolean;

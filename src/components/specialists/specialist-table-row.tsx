@@ -1,6 +1,8 @@
 import type { Specialist, SpecialistCategory } from "../../types/specialist/specialist";
 import { countryToFlag, DEFAULT_AVATAR, getCountryName } from "./constants";
 import { SpecialistStatusBadge } from "./specialist-status-badge";
+import { hasBlockingReadinessIssues } from "../../lib/readiness";
+import { useAdminT } from "../../store/locale/locale";
 
 function categoryTitle(c: SpecialistCategory | string): string {
   if (typeof c === "string") return c;
@@ -22,6 +24,7 @@ export function SpecialistTableRow({
   onEdit,
   onDelete,
 }: Props) {
+  const { t } = useAdminT();
   const countries = (specialist.countries ?? []).slice(0, 3);
   const categories = Array.isArray(specialist.categories) ? specialist.categories : [];
 
@@ -43,6 +46,9 @@ export function SpecialistTableRow({
           <div className="min-w-0">
             <p className="truncate font-bold text-admin-text">{specialist.name}</p>
             <p className="truncate text-xs text-admin-text-dim">{specialist.specialty || "—"}</p>
+            {specialist.portal_user_email ? (
+              <p className="truncate font-mono text-[10px] text-admin-text-muted">{specialist.portal_user_email}</p>
+            ) : null}
           </div>
         </div>
       </td>
@@ -75,11 +81,20 @@ export function SpecialistTableRow({
           ) : (
             <SpecialistStatusBadge variant="active">On</SpecialistStatusBadge>
           )}
-          {readinessIssues.some((i) => i !== "portal_off" && i !== "inactive") ? (
+          {hasBlockingReadinessIssues(readinessIssues) ? (
             <SpecialistStatusBadge variant="inactive">Issues</SpecialistStatusBadge>
           ) : null}
           {specialist.portal_enabled ? (
             <SpecialistStatusBadge variant="portal">Portal</SpecialistStatusBadge>
+          ) : null}
+          {specialist.must_change_password ? (
+            <SpecialistStatusBadge variant="inactive">{t("specialists.roster.passwordGate")}</SpecialistStatusBadge>
+          ) : null}
+          {specialist.invite_delivery_status === "failed" || specialist.invite_delivery_status === "deferred" ? (
+            <SpecialistStatusBadge variant="inactive">{specialist.invite_delivery_status}</SpecialistStatusBadge>
+          ) : null}
+          {specialist.specialistSubscriptionStatus ? (
+            <SpecialistStatusBadge variant="portal">{specialist.specialistSubscriptionStatus}</SpecialistStatusBadge>
           ) : null}
         </div>
       </td>
